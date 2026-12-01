@@ -1,43 +1,48 @@
 {
-    "build":  2,
-    "name":  "1.1",
+    "build":  3,
+    "name":  "1.2",
     "shell":  2,
-    "notes":  "Smoother listening, note lengths with a strictness setting, a piano course, sheet music above the falling notes, smaller keys, settings and updates.",
+    "notes":  "Chords and both hands through the microphone, with new chord and hands-together lessons.",
     "files":  [
                   {
                       "path":  "app.js",
-                      "sha256":  "9f75c27d1164ae1176784c80738cd4fffda6c46bff75743e5ddfdfddd562b917",
-                      "size":  20376
+                      "sha256":  "8fe9d9e627df7996c7a207070bfd4875944734430d54f9a5506241969c300e61",
+                      "size":  20267
                   },
                   {
                       "path":  "compare.js",
-                      "sha256":  "459958a63a0baf5e0eabb4780ad2a537904d722c3166f3239032ae9507b74f63",
-                      "size":  9611
+                      "sha256":  "1a09cabb101528fecd31e860ede25b811b5392306d0f6c57d65f3dd1c4182ec6",
+                      "size":  10448
                   },
                   {
                       "path":  "course.js",
-                      "sha256":  "cb84bb9816365704525bd8804d3f2fbd2845029b852577502199fab33e740c80",
-                      "size":  4876
+                      "sha256":  "48cf6d95640606e3119da25a11d4a45aaed87002636b6dc558d6c02b1fbe68ed",
+                      "size":  5590
                   },
                   {
                       "path":  "falling.js",
-                      "sha256":  "c8bcd61008939b6566115ee258d06d8188f1118f9a83d9997e3fc9de43948da4",
-                      "size":  22736
+                      "sha256":  "b9116754459c501f6ecff45905b989791772849ed816120637613803dc2c5e0b",
+                      "size":  24709
                   },
                   {
                       "path":  "index.html",
-                      "sha256":  "853f97c2774b3b3ccce45766345106a30a6c2b02cf41f100307adc6f3d15db6e",
-                      "size":  906
+                      "sha256":  "ad46a3b90518706adaf6625b124bd60188c2d80d5fbc8c4ddb916c5729dd8089",
+                      "size":  938
                   },
                   {
                       "path":  "listen.js",
-                      "sha256":  "49029021a6745aaed894181103e6541f1807ddb2aad927a493fb5d21d1e064e0",
-                      "size":  9915
+                      "sha256":  "8981a51435d5bf1b4759a18f3939ef863432eefd1bf9dca4b3dfc1621a9c0e8d",
+                      "size":  10639
                   },
                   {
                       "path":  "music.js",
-                      "sha256":  "4ff6680e75d3788bfd0f539aaa8c50db3b0fd8e64af3b0c15ba508f79d958b34",
-                      "size":  11351
+                      "sha256":  "d3579a3bd29b2f18465383231f7188c067db713f3b912bdb296f755dee2c3974",
+                      "size":  12767
+                  },
+                  {
+                      "path":  "poly.js",
+                      "sha256":  "696b23cbb9bac881b3212a8c59db45460e095fea61863eb43b741cba09779e96",
+                      "size":  8864
                   },
                   {
                       "path":  "settings.js",
@@ -56,8 +61,8 @@
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "aeb736eb84a42c12dbd473f2a04d90285a4998f586b9595c9d0ca68c7907daf9",
-                      "size":  227
+                      "sha256":  "17d29ea94f92b99114c052b3520702de06c573e9254ceb0a29faea7d587a9582",
+                      "size":  167
                   },
                   {
                       "path":  "waterfall.js",

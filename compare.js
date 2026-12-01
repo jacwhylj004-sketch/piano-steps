@@ -41,6 +41,20 @@ function align(expected, played, anyOctave) {
   return steps.reverse();
 }
 
+// What to listen for next while recording: notes not yet heard, from the latest beat reached onwards. A chord is often
+// reported one note at a time, so the rest of the latest chord stays wanted.
+function listenFor(expected, steps) {
+  const ok = new Set(steps.filter(s => s.type === 'ok').map(s => s.e));
+  const last = ok.size ? Math.max(...ok) : -1;
+  const open = expected.map((n, i) => ({ n, i })).filter(x => !ok.has(x.i) && (last < 0 || x.n.beat >= expected[last].beat));
+  const beats = [...new Set(open.map(x => x.n.beat))].slice(0, 2);
+  return {
+    want: open.filter(x => beats.includes(x.n.beat)).map(x => x.n.midi),
+    first: open.filter(x => x.n.beat === beats[0]).map(x => x.n.midi),
+    ringing: expected.filter((n, i) => ok.has(i) && (i > last - 6 || n.beat + n.dur > expected[last].beat)).map(n => n.midi),
+  };
+}
+
 const median = a => { const s = [...a].sort((x, y) => x - y), h = s.length >> 1; return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
 
 // Compares the gaps between correct notes with the written rhythm, at the player's own speed.

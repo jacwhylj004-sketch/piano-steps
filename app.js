@@ -43,6 +43,7 @@ function show(title, back, ...tools) {
   if (screen && screen.leave) screen.leave();
   screen = null;
   Sound.stop(); Listen.onNote = Listen.onRelease = Listen.onLevel = Listen.onDevices = null;
+  Listen.poly = false; Listen.expect = []; Listen.ringing = []; Listen.first = [];
   $('#title').textContent = title;
   $('#back').hidden = !back;
   $('#back').onclick = back;
@@ -139,7 +140,6 @@ function practice(piece, startHands, arrived) {
   function toggle(k) { store.data.opts[k] = !store.data.opts[k]; store.save(); render(); repaint(); }
   function setHands(list) {
     if (mode === 'record') return;
-    if (list.length === 2 && !Listen.usingMidi()) toast('Both hands needs a USB keyboard: the microphone can only follow one note at a time.');
     hands = list; result = null; idle();
   }
   function render() {
@@ -216,14 +216,13 @@ function practice(piece, startHands, arrived) {
   async function record() {
     stopSound();
     const usb = Listen.usingMidi();
-    if (hands.length === 2 && !usb) { toast('Choose one hand, or connect a USB keyboard to play both.'); return; }
     mode = 'starting';
     const micOk = usb ? true : await openMic();
     if (mode !== 'starting') { Listen.stopMic(); return; }
     mode = 'record'; take = []; result = null; selected = -1; audioUrl = null; speedUsed = null;
     expected = expectedNotes(piece, hands);
     repaint(); kb.clear();
-    Listen.expect = expected.slice(0, 2).map(n => n.midi);
+    Listen.poly = needsChords(piece, hands); expectNext([]);
     if (micOk && !usb) Listen.startRecording();
     big.textContent = '…';
     status.textContent = usb ? 'Reading your USB keyboard. Play now.' : micOk ? 'Listening. Play now.' : 'No microphone: you can only use the on-screen keys.';
@@ -233,6 +232,11 @@ function practice(piece, startHands, arrived) {
       h('p', { class: 'hint' }, 'Green notes on the sheet are ones heard correctly so far. The check also finishes by itself a few seconds after the last note.'));
   }
   let endTimer;
+  // Tells the listener which notes to look out for.
+  function expectNext(steps) {
+    const next = listenFor(expected, steps);
+    Listen.expect = next.want; Listen.first = next.first; Listen.ringing = next.ringing;
+  }
   const anyOctave = () => store.data.opts.octave && take.every(n => n.source === 'mic');
   function live() {
     result = analyse(piece, expected, take, { rhythm: false, anyOctave: anyOctave() });
@@ -244,8 +248,7 @@ function practice(piece, startHands, arrived) {
     });
     scrollTo(last);
     // Listen out for the next few notes on the sheet.
-    const after = result.steps.reduce((m, s) => (s.type === 'ok' ? Math.max(m, s.e) : m), -1);
-    Listen.expect = expected.slice(after + 1, after + 3).map(n => n.midi);
+    expectNext(result.steps);
     clearTimeout(endTimer);
     if (result.complete) endTimer = setTimeout(stopTake, 1800);
     else endTimer = setTimeout(stopTake, 9000);
@@ -270,10 +273,8 @@ function practice(piece, startHands, arrived) {
     // Only a take that reaches the end counts towards the best score.
     if (result.complete && !result.tooFast && !take.some(n => n.source === 'screen')) {
       store.data.best[piece.id] = Math.max(store.data.best[piece.id] || 0, result.accuracy);
-      if (hands.length === 1) {
-        const key = stepKey(piece.id, hands[0]);
-        store.data.passed[key] = Math.max(store.data.passed[key] || 0, result.accuracy);
-      }
+      const key = stepKey(piece.id, hands.length === 2 ? 'B' : hands[0]);
+      store.data.passed[key] = Math.max(store.data.passed[key] || 0, result.accuracy);
       store.save();
     }
   }

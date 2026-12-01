@@ -112,6 +112,9 @@ const Listen = {
   onLevel: null,  // (rms, midi|null, gate, cents|null)
   config: { sens: 6, quick: true, tuning: 0 }, // set from the settings page
   expect: [],     // the notes the current screen is waiting for
+  poly: false,    // true when the music has chords or two hands
+  ringing: [],    // notes played earlier that may still be sounding
+  first: [],      // of the expected notes, those due next
   stream: null, timer: null, recorder: null, chunks: [], midiNames: [],
   now: () => performance.now() / 1000,
   emit(midi, t, source) { if (this.onNote) this.onNote(midi, t, source); },
@@ -138,12 +141,20 @@ const Listen = {
     const buf = new Float32Array(this.analyser.fftSize);
     const tracker = new NoteTracker((m, t) => { if (!this.usingMidi()) this.emit(m, t, 'mic'); }, this.config,
       (m, t, cut) => { if (!this.usingMidi()) this.lift(m, t, cut, 'mic'); });
+    // Music with several notes at once is checked against the spectrum instead (poly.js).
+    const chords = new ChordTracker((m, t) => { if (!this.usingMidi()) this.emit(m, t, 'mic'); }, this.config,
+      (m, t, cut) => { if (!this.usingMidi()) this.lift(m, t, cut, 'mic'); });
     this.timer = setInterval(() => {
       this.analyser.getFloatTimeDomainData(buf);
       // Loudness from only the newest samples, so that a new key strike shows up at once.
       let s = 0;
       for (let i = buf.length - 768; i < buf.length; i++) s += buf[i] * buf[i];
       const rms = Math.sqrt(s / 768);
+      if (this.poly) {
+        chords.frame(rms, buf, ctx.sampleRate, this.now(), this.expect, this.ringing, this.first.length ? this.first : this.expect);
+        if (this.onLevel) this.onLevel(rms, null, chords.gate, null);
+        return;
+      }
       const p = rms >= tracker.gate * .8 ? framePitch(buf, ctx.sampleRate, this.config.tuning, this.expect) : { midi: null, cents: null };
       tracker.frame(rms, p.midi, this.now());
       if (this.onLevel) this.onLevel(rms, p.midi, tracker.gate, p.cents);

@@ -1,6 +1,6 @@
 {
-    "build":  2,
-    "name":  "1.1",
+    "build":  3,
+    "name":  "1.2",
     "shell":  2,
-    "notes":  "Smoother listening, note lengths with a strictness setting, a piano course, sheet music above the falling notes, smaller keys, settings and updates."
+    "notes":  "Chords and both hands through the microphone, with new chord and hands-together lessons."
 }

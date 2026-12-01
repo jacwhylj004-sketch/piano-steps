@@ -105,6 +105,19 @@ const PIECES = [
   { id: 'furelise', level: 4, title: 'Für Elise (opening, adapted)', by: 'Beethoven, adapted', bpm: 100, time: [3, 4], pickup: true,
     tip: 'Written in longer note values than the original. The D is sharp at the start of each phrase and natural just before the C.',
     R: 'E5:.5 D#5:.5 | E5:.5 D#5:.5 E5:.5 B4:.5 D5:.5 C5:.5 | A4 r:.5 C4:.5 E4:.5 A4:.5 | B4 r:.5 E4:.5 G#4:.5 B4:.5 | C5 r:.5 E4:.5 E5:.5 D#5:.5 | E5:.5 D#5:.5 E5:.5 B4:.5 D5:.5 C5:.5 | A4 r:.5 C4:.5 E4:.5 A4:.5 | B4 r:.5 E4:.5 C5:.5 B4:.5 | A4:2 r:1' },
+  { id: 'pairs', level: 2, title: 'Two Notes Together', by: 'Exercise', bpm: 72, time: [4, 4],
+    tip: 'Press both keys at exactly the same moment, with relaxed fingers.',
+    R: 'C4+E4 C4+E4 D4+F4 D4+F4 | E4+G4:2 E4+G4:2 | D4+F4 D4+F4 C4+E4 C4+E4 | C4+G4:4' },
+  { id: 'triads', level: 3, title: 'First Chords, right hand', by: 'Exercise', bpm: 66, time: [4, 4],
+    tip: 'Fingers 1, 3 and 5. Move the whole hand as one shape and press all three keys together.',
+    R: 'C4+E4+G4:2 F4+A4+C5:2 | G4+B4+D5:2 C4+E4+G4:2 | A4+C5+E5:2 F4+A4+C5:2 | G4+B4+D5:2 C4+E4+G4:2' },
+  { id: 'lhchords', level: 3, title: 'Left Hand Chords', by: 'Exercise', bpm: 66, time: [4, 4],
+    tip: 'C, F, G and C chords, arranged so the hand barely moves.',
+    L: 'C3+E3+G3:4 | C3+F3+A3:4 | B2+D3+G3:4 | C3+E3+G3:4' },
+  { id: 'odechords', level: 4, title: 'Ode to Joy with Chords', by: 'Beethoven, arranged', bpm: 80, time: [4, 4],
+    tip: 'Learn each hand on its own first, then put them together slowly.',
+    R: 'E4 E4 F4 G4 | G4 F4 E4 D4 | C4 C4 D4 E4 | E4:1.5 D4:.5 D4:2 | E4 E4 F4 G4 | G4 F4 E4 D4 | C4 C4 D4 E4 | D4:1.5 C4:.5 C4:2',
+    L: 'C3+E3+G3:4 | B2+D3+G3:4 | C3+E3+G3:4 | B2+D3+G3:4 | C3+E3+G3:4 | B2+D3+G3:4 | C3+E3+G3:4 | B2+D3+G3:2 C3+E3+G3:2' },
 ].map(p => ({ ...p, parts: Object.fromEntries(['R', 'L'].filter(h => p[h]).map(h => [h, parsePart(p[h], h, p.pos)])) }));
 
 // The notes a player has to produce for the chosen hand(s), in order.
@@ -119,6 +132,10 @@ function expectedNotes(piece, hands, firstBar = 0, lastBar = Infinity) {
   }
   return list.sort((a, b) => a.beat - b.beat || a.midi - b.midi);
 }
+const needsChords = (piece, hands) => {
+  const beats = expectedNotes(piece, hands).map(n => n.beat);
+  return hands.length > 1 || new Set(beats).size < beats.length;
+};
 // Bar numbers as printed: a pickup bar is "bar 0".
 const barLabel = (piece, b) => piece.pickup ? (b === 0 ? 'the opening notes' : 'bar ' + b) : 'bar ' + (b + 1);
 

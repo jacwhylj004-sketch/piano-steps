@@ -13,6 +13,8 @@ function falling(piece, startHands, startBar) {
   let reached = -99, lastHit = { midi: null, at: 0 };
   // The note being held, and a moment during which a rejected key press is not counted twice.
   let holding = null, ignoreUntil = 0;
+  // Long notes that must keep sounding while others are played, and a chord that is only partly heard.
+  let sustains = [], partialAt = 0;
   let sheet = null, points = [], painted = '';
 
   const modeBtns = [['watch', '1 Watch'], ['wait', '2 Wait for me'], ['play', '3 Play along']].map(([id, label]) => {
@@ -107,7 +109,8 @@ function falling(piece, startHands, startBar) {
     notes = expectedNotes(piece, hands).map(n => ({ ...n, state: '', sounded: false }));
     const range = keyRange(expectedNotes(piece, ['R', 'L']).map(n => n.midi));
     kb = new Keyboard(kbHost, range[0], range[1], m => { Sound.note(m, .6); heard(m, Listen.now(), 'screen'); }, m => lifted(m, Listen.now(), false, 'screen'));
-    holding = null; ignoreUntil = 0; holdBox.hidden = true;
+    holding = null; ignoreUntil = 0; sustains = []; partialAt = 0; holdBox.hidden = true;
+    Listen.poly = needsChords(piece, hands);
     now = -piece.time[0]; take = []; slips = 0; unheard = 0; combo = 0; pending = null; reached = -99;
     loop = null; trouble = {}; deafUntil = 0; Listen.expect = []; calm(null);
     hearing.textContent = 'Mic off'; meter.style.width = '0'; praise.textContent = '';
@@ -123,7 +126,6 @@ function falling(piece, startHands, startBar) {
 
   async function startPause() {
     if (running) { setPaused(!paused); return; }
-    if (mode !== 'watch' && hands.length === 2 && !Listen.usingMidi()) { toast('Choose one hand, or connect a USB keyboard to play both.'); return; }
     if (now > -piece.time[0]) reset();
     const mineToken = ++token;
     if (mode !== 'watch' && !Listen.usingMidi()) {
@@ -154,6 +156,16 @@ function falling(piece, startHands, startBar) {
     Listen.expect = !running || mode === 'watch' ? []
       : mode === 'wait' ? (pending ? dueAt(pending.beat).map(n => n.midi) : [])
       : mine().filter(n => Math.abs(n.beat - now) < .7).map(n => n.midi);
+    // Of those, the ones due next.
+    const close = mine().filter(n => waiting(n) && Listen.expect.includes(n.midi) && n.beat >= now - .7);
+    Listen.first = close.length ? close.filter(n => n.beat === close[0].beat).map(n => n.midi) : [];
+    Listen.ringing = mine().filter(n => n.beat <= now + .1 && n.beat + n.dur > now - 1.5 && n.state !== '').map(n => n.midi);
+    // A chord needs all its notes together.
+    if (partialAt && Listen.now() - partialAt > 1.2) {
+      partialAt = 0;
+      mine().filter(n => n.state === 'held' && !(holding && holding.notes.includes(n))).forEach(n => { n.state = ''; });
+      message.textContent = 'Not every note was heard. Press all the keys together.';
+    }
     // Light the keys that are due.
     const lit = new Map();
     const helping = helpLevel && pending ? dueAt(pending.beat).map(n => n.midi) : [];
@@ -222,13 +234,15 @@ function falling(piece, startHands, startBar) {
     deafUntil = Listen.now() + 1.2;
     dueAt(pending.beat).forEach(n => Sound.note(n.midi, .7));
   }
+  const nearest = (list, m) => list.reduce((a, n) => (Math.abs(n.midi - m) < Math.abs(a.midi - m) ? n : a));
   function showCoach() {
     const n = pending && dueAt(pending.beat)[0];
     if (!n) return;
     const parts = [
       h('b', {}, helpLevel > 1 ? 'Let’s take it step by step' : 'Need a hand?'),
-      h('p', {}, `You need ${sayName(n.midi)}. ${whereIs(n.midi)}` + (n.finger ? ` Use finger ${n.finger} (the thumb is 1).` : '')),
-      lastWrong !== null ? h('p', { class: 'warn' }, `You played ${sayName(lastWrong)}. ${howToFix(n.midi, lastWrong)}`) : null,
+      dueAt(pending.beat).length > 1 ? h('p', {}, `Press these together: ${dueAt(pending.beat).map(x => sayName(x.midi)).join(', ')}.`) : null,
+      ...dueAt(pending.beat).slice(0, 3).map(x => h('p', {}, `${sayName(x.midi)}: ${whereIs(x.midi)}` + (x.finger ? ` Use finger ${x.finger} (the thumb is 1).` : ''))),
+      lastWrong !== null ? h('p', { class: 'warn' }, `You played ${sayName(lastWrong)}. ${howToFix(nearest(dueAt(pending.beat), lastWrong).midi, lastWrong)}`) : null,
       helpLevel > 1 ? h('p', { class: 'hint' }, 'The flashing key on screen is the one. Find it on your piano, then press it once, firmly. If it still is not heard, raise the microphone sensitivity in Settings.') : null,
       h('div', { class: 'row' },
         h('button', { onclick: hearNote }, '▶ Hear it'),
@@ -254,7 +268,7 @@ function falling(piece, startHands, startBar) {
   function rewind() {
     const inBar = notes.filter(n => n.bar === loop.bar);
     inBar.forEach(n => { n.state = ''; n.sounded = false; });
-    now = Math.min(...inBar.map(n => n.beat)) - 1.5; pending = null; reached = -99; painted = ''; holding = null; calm(null);
+    now = Math.min(...inBar.map(n => n.beat)) - 1.5; pending = null; reached = -99; painted = ''; holding = null; sustains = []; partialAt = 0; calm(null);
   }
   function checkLoop() {
     if (!loop || mine().some(n => n.bar === loop.bar && n.state !== 'good')) return;
@@ -276,6 +290,9 @@ function falling(piece, startHands, startBar) {
     const done = holding;
     holding = null;
     done.notes.forEach(n => { n.state = 'good'; });
+    // Notes written longer than the shortest in the group must go on sounding.
+    const shortest = Math.min(...done.notes.map(n => n.dur));
+    done.notes.filter(n => n.dur > shortest).forEach(n => sustains.push({ n, start: done.start, need: rules().hold * n.dur * spb() }));
     water.burst(kb, done.notes[0].midi, '#4fffa8', 16);
     if (done.need >= .6) cheer('Full note ✓' + (combo > 2 ? `  ×${combo}` : ''), '#4fffa8');
     checkLoop();
@@ -283,7 +300,7 @@ function falling(piece, startHands, startBar) {
   // The note was not held long enough, or the next one came too soon: play it again.
   function again(word, text) {
     const bad = holding;
-    holding = null; combo = 0; slips++; if (loop) loop.slips++;
+    holding = null; sustains = []; combo = 0; slips++; if (loop) loop.slips++;
     bad.notes.forEach(n => { n.state = ''; n.sounded = false; });
     ignoreUntil = Listen.now() + .35;
     cheer(word, '#ffd166');
@@ -294,7 +311,7 @@ function falling(piece, startHands, startBar) {
   function restartBar(bar) {
     const inBar = notes.filter(n => n.bar === bar);
     notes.filter(n => n.beat >= Math.min(...inBar.map(x => x.beat))).forEach(n => { n.state = ''; n.sounded = false; });
-    now = Math.min(...inBar.map(n => n.beat)) - 1; pending = null; reached = -99; painted = ''; holding = null; calm(null);
+    now = Math.min(...inBar.map(n => n.beat)) - 1; pending = null; reached = -99; painted = ''; holding = null; sustains = []; partialAt = 0; calm(null);
   }
   function lifted(m, t, cut, source) {
     if (mode === 'play') {
@@ -302,7 +319,18 @@ function falling(piece, startHands, startBar) {
       if (n) n.end = t - pausedFor;
       return;
     }
-    if (!holding || !running || paused) return;
+    if (!running || paused) return;
+    const long = sustains.findIndex(s => s.n.midi === m);
+    if (long >= 0) {
+      const s = sustains.splice(long, 1)[0];
+      if (t - s.start < s.need - .2) {
+        slips++; combo = 0; if (loop) loop.slips++;
+        cheer('Hold the long note!', '#ffd166');
+        message.textContent = `Keep ${sayName(m)} down for ${beatsText(s.n.dur)}.`;
+        if (rules().restartBar && !loop) restartBar(s.n.bar);
+      }
+    }
+    if (!holding) return;
     if (!holding.notes.some(n => n.midi === m || (source === 'mic' && (n.midi - m) % 12 === 0))) return;
     if (t - holding.start >= holding.need - .15) { held(); return; }
     const n = holding.notes[0];
@@ -372,6 +400,7 @@ function falling(piece, startHands, startBar) {
         lastHit = { midi: m, at: t };
         reached = Math.max(reached, match.beat);
         water.flash(m, '#4fffa8');
+        partialAt = dueAt(match.beat).length ? partialAt || Listen.now() : 0;
         if (!dueAt(match.beat).length) {
           const group = mine().filter(n => n.beat === match.beat);
           holding = { notes: group, start: t, need: rule.hold * Math.min(...group.map(n => n.dur)) * spb() };
@@ -401,7 +430,7 @@ function falling(piece, startHands, startBar) {
         water.flash(m, '#ff3b3b'); cheer('Not that one', '#ff7b7b');
         if (rule.restartBar && !loop) restartBar(due[0].bar);
         else if (helpLevel) showCoach();
-        message.textContent = `${sayName(m)} heard. ${howToFix(due[0].midi, m)}`;
+        message.textContent = `${sayName(m)} heard. ${howToFix(nearest(due, m).midi, m)}`;
       }
     } else if (mode === 'play') {
       const at = now - Math.max(0, Listen.now() - t) / spb();

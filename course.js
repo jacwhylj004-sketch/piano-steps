@@ -25,6 +25,10 @@ const COURSE = [
     steps: [['twinkle', 'R'], ['twinkle', 'L'], ['jacques', 'R'], ['london', 'R'], ['jingle', 'R'], ['macdonald', 'R']] },
   { title: 'Scales and technique', teach: 'Scales train even fingers. Pass the thumb under without twisting the wrist, and make every note the same length and loudness. Play slowly until it is perfectly even.',
     steps: [['scale', 'R'], ['cscaleL', 'L'], ['gscale', 'R'], ['fscale', 'R'], ['ascale', 'R'], ['arpeggio', 'R']] },
+  { title: 'Chords', teach: 'A chord is several keys pressed together. Shape your hand first, then drop it onto the keys so every note sounds at the same moment. Keep the pedal up while the app listens.',
+    steps: [['pairs', 'R'], ['triads', 'R'], ['lhchords', 'L']] },
+  { title: 'Hands together', teach: 'Learn each hand alone, then join them at half speed. Notice which notes are struck together, and keep holding the long note while the other hand moves.',
+    steps: [['buns', 'B'], ['mary', 'B'], ['lune', 'B'], ['ode', 'B'], ['odechords', 'B']] },
   { title: 'Longer pieces', teach: 'Learn a piece in small parts. Fix the hardest bar first, slowly, then join it to the bars around it.',
     steps: [['saints', 'R'], ['birthday', 'R'], ['minuet', 'R']] },
   { title: 'Classical repertoire', teach: 'Listen for the shape of each phrase. Black keys are sharps (one key up) and flats (one key down). Lift cleanly: do not use the pedal while the app is listening.',
@@ -32,6 +36,9 @@ const COURSE = [
 ];
 
 const stepKey = (id, hand) => `${id}:${hand}`;
+// A lesson's hand is R, L or B for both.
+const handList = hand => hand === 'B' ? ['R', 'L'] : [hand];
+const HAND_NAME = { R: 'right hand', L: 'left hand', B: 'both hands' };
 const stepPassed = ([id, hand]) => (store.data.passed[stepKey(id, hand)] || 0) >= rules().pass;
 const unitDone = u => u.steps.every(stepPassed);
 // The first lesson not yet passed, or null when the course is finished.
@@ -54,8 +61,8 @@ function course() {
     unit.steps.forEach(step => {
       const [id, hand] = step, p = PIECES.find(x => x.id === id), score = store.data.passed[stepKey(id, hand)];
       const isNext = next && next.step === step;
-      grid.append(h('button', { class: 'card' + (isNext ? ' next' : ''), disabled: !open, onclick: () => falling(p, [hand]) },
-        h('b', {}, p.title), h('small', {}, hand === 'R' ? 'right hand' : 'left hand'),
+      grid.append(h('button', { class: 'card' + (isNext ? ' next' : ''), disabled: !open, onclick: () => falling(p, handList(hand)) },
+        h('b', {}, p.title), h('small', {}, HAND_NAME[hand]),
         h('span', { class: 'stars' }, stepPassed(step) ? `✓ passed ${score}%` : !open ? 'Locked: finish the stage before' : score ? `best ${score}%` : isNext ? 'Next lesson' : 'Not passed yet')));
     });
     wrap.append(grid);
