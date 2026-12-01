@@ -1,8 +1,8 @@
 {
-    "build":  4,
-    "name":  "1.3",
+    "build":  5,
+    "name":  "1.4",
     "shell":  2,
-    "notes":  "New: My songs and Claude\u0027s songs drop-downs. Your own sheet of Je te laisserai des mots, with 30 lessons to learn it a part at a time.",
+    "notes":  "Your whole sheet of Je te laisserai des mots is now exact: the held chords in bars 33 to 40 and 85 to 88 match your sheet.",
     "files":  [
                   {
                       "path":  "app.js",
@@ -36,8 +36,8 @@
                   },
                   {
                       "path":  "mine.js",
-                      "sha256":  "2477368a7ee5509e1d4a6ebb3f485dc1da9fa7d94cd8fd4fc9e8c068b4cc5da6",
-                      "size":  6299
+                      "sha256":  "305ab7e2eb41d3e435e1104a36bc13f4b1d5d9a85c4b22a7f1bce749a8d7083d",
+                      "size":  6392
                   },
                   {
                       "path":  "music.js",
@@ -66,8 +66,8 @@
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "17e515b1d570d8b88e35548919f8b3241615861c9f41afb366fc61c6cac9d87a",
-                      "size":  218
+                      "sha256":  "c1bef2cbb51b9b0b0160a08fe09e6885d54d6b84d9621a3b19da9c96645ce41b",
+                      "size":  201
                   },
                   {
                       "path":  "waterfall.js",

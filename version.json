@@ -1,6 +1,6 @@
 {
-    "build":  4,
-    "name":  "1.3",
+    "build":  5,
+    "name":  "1.4",
     "shell":  2,
-    "notes":  "New: My songs and Claude\u0027s songs drop-downs. Your own sheet of Je te laisserai des mots, with 30 lessons to learn it a part at a time."
+    "notes":  "Your whole sheet of Je te laisserai des mots is now exact: the held chords in bars 33 to 40 and 85 to 88 match your sheet."
 }

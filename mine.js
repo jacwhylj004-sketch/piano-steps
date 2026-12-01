@@ -1,15 +1,15 @@
 'use strict';
 // "My songs": the user's own sheet of "Je te laisserai des mots" (Patrick Watson), 3/4, B minor, read from their screenshots.
 // Bars are numbered as on the sheet. Notation as in music.js; "E5:.5&2" is a note tied over the bar line.
-// The two repeats (bars 25-28 and 81-84) are played out. Bars 33-36 and the long chords in bars 37-40 and 85-88 were hard to
-// read on the screenshots, so they are the simplest chords that fit.
+// The two repeats (bars 25-28 and 81-84) are played out. The held clusters (bars 33-40 and 85-88) are five or six neighbouring
+// notes each; bars 33-36 were read on a sharp close-up, bars 37-40 and 85-88 from the full-page screenshot (the same pattern).
 (function () {
   // Left hand, one shape per bar.
   const G = 'G2:1 D3+B3:1 D3+B3:1', GD = 'D3:1 G3+B3:1 G3+B3:1', Bm = 'B2:1 F#3+D4:1 F#3+D4:1', A = 'A2:1 E3+C#4:1 E3+C#4:1',
     GA = 'G2:1 D3+B3:1 A2:1', D21 = 'D2:1 A2+F#3:1 A2+F#3:1', DA = 'A2:1 F#3+A3:1 F#3+A3:1', Fs = 'F#2:1 C#3+A#3:1 C#3+A#3:1',
     Bm2 = 'B2:1 D3+F#3:1 D3+F#3:1', A2f = 'A2:1 C#3+F#3:1 C#3+F#3:1', G27 = 'G2:1 D3+F#3:1 D3+F#3:1',
     D29 = 'D2:1 A2+D3+F#3:1 A2+D3+F#3:1', Fs31 = 'F#2:1 A#2+C#3+F#3:1 A#2+C#3+F#3:1', G32 = 'G2:1 B2+D3+G3:1 B2+D3+G3:1',
-    HOLD_D = 'D2+A2+D3+F#3+A3:3&3', HOLD_F = 'F#2+A#2+C#3+F#3+A#3:3&3', REST = 'r:3';
+    HOLD_D = 'D2+D3+E3+F#3+G3+A3:3&3', HOLD_F = 'F#2+F#3+G#3+A#3+B3+C#4:3&3', REST = 'r:3';
   const LH = [null,
     G, GD, G, GD, G, GD, G, GD, Bm, A,                        // 1-10
     G, GA, Bm, A, G, GA, Bm, A, G, G,                         // 11-20
@@ -33,7 +33,7 @@
     b1, b2, b3, b4, b5, REST, REST, 'B4:1 E5:1 C#5:1', b9, b10,                       // 1-10
     b11, 'B4:1 E5:1.5 B4:.5', b9, b10, b11, b16, 'F#5:1 r:1 E5:.5 D5:.5', 'E5:.5 F#5:.5 E5:1 D5:.5 r:.5', 'E5:.5 D5:.5 r:2', 'r:1 D5:1.5 E5:.5', // 11-20
     'D5:2 r:1', REST, REST, REST, fig1, fig2, fig1, fig2, fig3, fig3,                  // 21-30
-    fig4, fig5, 'r:1 B3+D4+F#4:2', 'r:1 A3+C#4+E4:2', 'r:1 G3+B3+D4:2', 'r:1 G3+B3+D4:2', REST, REST, REST, 'r:2 G4:.5 A4:.5', // 31-40
+    fig4, fig5, 'r:1 B3+C#4+D4+E4+F#4:2', 'r:1 A3+B3+C#4+D4+E4:2', 'r:1 G3+A3+B3+C#4+D4:2', 'r:1 G3+A3+B3+C#4+D4:2', REST, REST, REST, 'r:2 G4:.5 A4:.5', // 31-40
     b1, b2, b3, b4, b5, REST, REST, b4, b9, b10,                                       // 41-50
     b11, 'B4:1 E5:1.5 E5:.5', 'E5:2 E5:.5 D5:.5', 'E5:2 r:.5 E5:.5&2', REST, b16, b57, b58, b59, 'B4:.5 D5:1 E5:1 D5:.5', // 51-60
     b57, b58, b59, 'B4:.5 E5:.5 F#5:.5 E5:1 D5:.5&2', REST, 'r:1 D5:1 D5:.5 C#5:.5&1', 'r:1 r:1 D5:1', 'r:1 E5:.5 F#5:.5 E5:1&.5', b69, 'r:1 D5:1 D5:.5 E5:.5', // 61-70
