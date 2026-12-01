@@ -1,0 +1,431 @@
+'use strict';
+// The falling-notes screen, with the sheet music along the top.
+// Watch plays it. Wait for me follows the player and only stops if they do. Play along keeps going and marks the take.
+function falling(piece, startHands, startBar) {
+  const opts = store.data.opts;
+  let hands = startHands || (piece.parts.R ? ['R'] : ['L']);
+  let mode = store.data.fallMode || 'wait';
+  let speed = store.data.speed || .75;
+  let running = false, paused = false, now = -4, frame = 0, previous = 0, pausedAt = 0, pausedFor = 0;
+  // The coach: what the player is stuck on, and the bar being repeated.
+  let stuckBeat = null, stuckSince = 0, wrongHere = 0, helpLevel = 0, lastWrong = null, loop = null, trouble = {};
+  let notes = [], take = [], kb = null, slips = 0, unheard = 0, combo = 0, pending = null, deafUntil = 0, token = 0;
+  let reached = -99, lastHit = { midi: null, at: 0 };
+  // The note being held, and a moment during which a rejected key press is not counted twice.
+  let holding = null, ignoreUntil = 0;
+  let sheet = null, points = [], painted = '';
+
+  const modeBtns = [['watch', '1 Watch'], ['wait', '2 Wait for me'], ['play', '3 Play along']].map(([id, label]) => {
+    const b = h('button', { onclick: () => { mode = id; store.data.fallMode = id; store.save(); reset(); } }, label);
+    b.dataset.id = id;
+    return b;
+  });
+  const speedBtns = [.5, .75, 1].map(v => {
+    const b = h('button', { onclick: () => { speed = v; store.data.speed = v; store.save(); reset(); } }, v * 100 + '%');
+    b.dataset.v = v;
+    return b;
+  });
+  const handBtns = piece.parts.R && piece.parts.L
+    ? [['Right', ['R']], ['Left', ['L']], ['Both', ['R', 'L']]].map(([label, list]) => {
+      const b = h('button', { onclick: () => { hands = list; reset(); } }, label);
+      b.dataset.h = list.join();
+      return b;
+    }) : [];
+  show(piece.title, home,
+    h('button', { onclick: () => practice(piece, hands) }, 'Record & mark'),
+    h('button', { onclick: () => settings(() => falling(piece, hands)) }, '⚙ Settings'));
+
+  const startBtn = h('button', { class: 'primary', onclick: startPause }, '▶ Start');
+  const message = h('div', { class: 'fallmsg' });
+  const praise = h('div', { class: 'praise' });
+  const big = h('div', { class: 'count' });
+  const canvas = h('canvas');
+  const progress = h('i');
+  const strip = h('div', { class: 'strip', hidden: !opts.strip });
+  const kbHost = h('div', { class: 'kbwrap tall' });
+  const holdFill = h('i');
+  const holdText = h('span');
+  const holdBox = h('div', { class: 'hold', hidden: true }, holdText, h('div', { class: 'level' }, holdFill));
+  const coach = h('div', { class: 'coach', hidden: true });
+  const meter = h('i');
+  const hearing = h('span', {}, 'Mic off');
+  const ear = h('div', { class: 'ear' }, hearing, h('div', { class: 'level' }, meter));
+  main.append(
+    h('div', { class: 'fallbar' }, startBtn, h('button', { onclick: () => reset(), title: 'Restart' }, '↺'),
+      h('span', { class: 'group' }, ...modeBtns), h('span', { class: 'group' }, ...speedBtns),
+      handBtns.length ? h('span', { class: 'group' }, ...handBtns) : null, ear),
+    h('div', { class: 'level thin' }, progress),
+    strip,
+    h('div', { class: 'fallwrap' }, canvas, message, praise, big, holdBox, coach), kbHost);
+  const water = new Waterfall(canvas);
+  water.ahead = opts.ahead;
+  const spb = () => 60 / (piece.bpm * speed);
+  const mine = () => notes.filter(n => hands.includes(n.hand));
+  const waiting = n => n.state !== 'good' && n.state !== 'held';
+  const nextNote = () => mine().find(waiting) || null;
+  const dueAt = beat => mine().filter(n => n.beat === beat && waiting(n));
+
+  function drawStrip() {
+    if (!opts.strip) return;
+    sheet = drawSheet(piece, hands, { names: opts.names, fingers: opts.fingers, oneLine: true });
+    const [, , w, ht] = sheet.svg.getAttribute('viewBox').split(' ').map(Number);
+    const tall = hands.length > 1 ? 190 : 138, scale = tall / ht;
+    sheet.svg.style.width = w * scale + 'px';
+    sheet.svg.style.height = tall + 'px';
+    strip.style.height = tall + 'px';
+    strip.replaceChildren(sheet.svg, h('div', { class: 'tail' }));
+    // Where each beat sits along the line of music, for smooth scrolling.
+    const at = new Map();
+    mine().forEach(n => { const g = sheet.notes.get(n.id); if (g) at.set(n.beat, Number(g.dataset.x) * scale); });
+    points = [...at].sort((a, b) => a[0] - b[0]);
+    strip.scrollLeft = 0; painted = '';
+  }
+  function moveStrip() {
+    if (!sheet || !points.length) return;
+    let i = 0;
+    while (i + 1 < points.length && points[i + 1][0] <= now) i++;
+    const a = points[i], b = points[i + 1] || a;
+    const part = b === a ? 0 : Math.max(0, Math.min(1, (now - a[0]) / (b[0] - a[0])));
+    const target = a[1] + (b[1] - a[1]) * part - strip.clientWidth * .3;
+    strip.scrollLeft += (target - strip.scrollLeft) * .25;
+    const current = mode === 'wait' ? (pending ? pending.beat : null) : Math.max(...mine().filter(n => n.beat <= now).map(n => n.beat), -99);
+    const key = current + ':' + notes.map(n => n.state[0] || '-').join('') + ':' + running;
+    if (key === painted) return;
+    painted = key;
+    mine().forEach(n => {
+      const colour = n.state === 'good' ? '#1f9d6b' : n.state === 'held' ? '#d98a00' : running && n.beat === current ? '#2f62e8' : '';
+      paintNote(sheet.notes.get(n.id), colour);
+    });
+  }
+
+  function reset() {
+    token++; running = false; paused = false; Sound.stop(); Listen.stopRecording(); Listen.stopMic();
+    modeBtns.forEach(b => b.classList.toggle('on', b.dataset.id === mode));
+    speedBtns.forEach(b => b.classList.toggle('on', Number(b.dataset.v) === speed));
+    handBtns.forEach(b => b.classList.toggle('on', b.dataset.h === hands.join()));
+    // Only the chosen hand falls, so that every lit key is one to play.
+    notes = expectedNotes(piece, hands).map(n => ({ ...n, state: '', sounded: false }));
+    const range = keyRange(expectedNotes(piece, ['R', 'L']).map(n => n.midi));
+    kb = new Keyboard(kbHost, range[0], range[1], m => { Sound.note(m, .6); heard(m, Listen.now(), 'screen'); }, m => lifted(m, Listen.now(), false, 'screen'));
+    holding = null; ignoreUntil = 0; holdBox.hidden = true;
+    now = -piece.time[0]; take = []; slips = 0; unheard = 0; combo = 0; pending = null; reached = -99;
+    loop = null; trouble = {}; deafUntil = 0; Listen.expect = []; calm(null);
+    hearing.textContent = 'Mic off'; meter.style.width = '0'; praise.textContent = '';
+    startBtn.textContent = '▶ Start';
+    big.textContent = '';
+    message.textContent = {
+      watch: 'Watch the notes land and listen. Lit keys show what to press.',
+      wait: rules().hold ? `${rules().label}: play each note and hold it for its length. The music waits for you.` : 'Play in your own time. The music follows you and waits only when you stop.',
+      play: 'Keep up with the music. You get a score and a list of mistakes at the end.',
+    }[mode];
+    drawStrip();
+  }
+
+  async function startPause() {
+    if (running) { setPaused(!paused); return; }
+    if (mode !== 'watch' && hands.length === 2 && !Listen.usingMidi()) { toast('Choose one hand, or connect a USB keyboard to play both.'); return; }
+    if (now > -piece.time[0]) reset();
+    const mineToken = ++token;
+    if (mode !== 'watch' && !Listen.usingMidi()) {
+      await openMic();
+      if (mineToken !== token) { Listen.stopMic(); return; }
+      if (mode === 'play') Listen.startRecording();
+    }
+    if (mode !== 'watch') hearing.textContent = Listen.usingMidi() ? 'USB keyboard' : Listen.stream ? 'Listening…' : 'No microphone';
+    running = true; paused = false; previous = performance.now(); pausedFor = 0;
+    startBtn.textContent = '❚❚ Pause';
+    message.textContent = '';
+  }
+
+  function setPaused(on) {
+    if (on === paused) return;
+    paused = on;
+    if (on) { pausedAt = Listen.now(); Sound.stop(); } else pausedFor += Listen.now() - pausedAt;
+    startBtn.textContent = on ? '▶ Continue' : '❚❚ Pause';
+  }
+
+  function tick(time) {
+    frame = requestAnimationFrame(tick);
+    const dt = Math.max(0, Math.min(1, (time - previous) / 1000));
+    previous = time;
+    if (running && !paused) advance(dt);
+    if (running && !paused && mode === 'wait') watchForTrouble();
+    // Tell the listener which notes to look out for.
+    Listen.expect = !running || mode === 'watch' ? []
+      : mode === 'wait' ? (pending ? dueAt(pending.beat).map(n => n.midi) : [])
+      : mine().filter(n => Math.abs(n.beat - now) < .7).map(n => n.midi);
+    // Light the keys that are due.
+    const lit = new Map();
+    const helping = helpLevel && pending ? dueAt(pending.beat).map(n => n.midi) : [];
+    notes.forEach(n => { if (waiting(n) && n.beat <= now + .02 && n.beat + n.dur * .92 > now && running && !helping.includes(n.midi)) lit.set(n.midi, n.hand); });
+    kb.keys.forEach((k, m) => {
+      k.classList.toggle('litR', lit.get(m) === 'R'); k.classList.toggle('litL', lit.get(m) === 'L');
+      k.classList.toggle('help', helping.includes(m)); k.classList.toggle('oops', helpLevel > 0 && m === lastWrong);
+    });
+    paintHold();
+    water.draw(kb, notes, now, time);
+    moveStrip();
+    const end = Math.max(...notes.map(n => n.beat + n.dur));
+    progress.style.width = Math.max(0, Math.min(100, now / end * 100)) + '%';
+  }
+
+  function advance(dt) {
+    let step = dt / spb();
+    if (mode === 'wait') {
+      pending = nextNote();
+      // A player who is a little ahead of the music pulls it along with them.
+      if (reached > now) step = Math.max(step, (reached - now) * Math.min(1, dt * 10));
+    }
+    now += step;
+    big.textContent = now < 0 && reached < -50 ? Math.floor(now + piece.time[0]) + 1 : '';
+    if (mode === 'wait') {
+      if (holding && Listen.now() - holding.start >= holding.need) held();
+      if (pending && now >= pending.beat) {
+        now = pending.beat;
+        if (stuckBeat !== pending.beat) calm(pending.beat);
+        if (holding) stuckSince = Listen.now();
+        // Only prompt once the player has actually paused here.
+        if (!helpLevel && !holding && Listen.now() - stuckSince > 1.2 && !message.textContent) {
+          message.textContent = 'Play ' + dueAt(pending.beat).map(n => sayName(n.midi) + (n.finger ? ` (finger ${n.finger})` : '')).join(' and ');
+        }
+      } else stuckSince = Listen.now();
+    }
+    for (const n of notes) {
+      if (n.sounded || n.beat > now) continue;
+      n.sounded = true;
+      // The app plays the notes only when watching, so that the microphone hears just you.
+      if (mode !== 'watch') continue;
+      Sound.note(n.midi, Math.max(.15, n.dur * spb() * .9));
+      water.flash(n.midi, n.hand === 'R' ? '#ff9a3c' : '#2fb8ff');
+    }
+    const last = mine().reduce((a, n) => (n.beat >= a.beat ? n : a));
+    const done = mode === 'wait' ? mine().every(n => n.state === 'good') && now >= last.beat + Math.min(1, last.dur) && !holding
+      : now >= last.beat + last.dur + (mode === 'play' ? 1 : 0);
+    if (done) finish();
+  }
+
+  // Forgets the trouble with the last note, ready for the next one.
+  function calm(beat) { stuckBeat = beat; stuckSince = Listen.now(); wrongHere = 0; helpLevel = 0; lastWrong = null; coach.hidden = true; coach.replaceChildren(); }
+  function watchForTrouble() {
+    if (!opts.helpAfter || !pending || holding || now < pending.beat) return;
+    const waited = Listen.now() - stuckSince;
+    const level = waited > opts.helpAfter * 2.2 || wrongHere >= 5 ? 2 : waited > opts.helpAfter || wrongHere >= 3 ? 1 : 0;
+    if (level > helpLevel) {
+      helpLevel = level; trouble[pending.bar] = (trouble[pending.bar] || 0) + 1;
+      message.textContent = ''; showCoach();
+      if (opts.helpSound) hearNote();
+    }
+  }
+  // Plays the wanted note, without letting the microphone count it as the player.
+  function hearNote() {
+    if (!pending || !dueAt(pending.beat).length) return;
+    deafUntil = Listen.now() + 1.2;
+    dueAt(pending.beat).forEach(n => Sound.note(n.midi, .7));
+  }
+  function showCoach() {
+    const n = pending && dueAt(pending.beat)[0];
+    if (!n) return;
+    const parts = [
+      h('b', {}, helpLevel > 1 ? 'Let’s take it step by step' : 'Need a hand?'),
+      h('p', {}, `You need ${sayName(n.midi)}. ${whereIs(n.midi)}` + (n.finger ? ` Use finger ${n.finger} (the thumb is 1).` : '')),
+      lastWrong !== null ? h('p', { class: 'warn' }, `You played ${sayName(lastWrong)}. ${howToFix(n.midi, lastWrong)}`) : null,
+      helpLevel > 1 ? h('p', { class: 'hint' }, 'The flashing key on screen is the one. Find it on your piano, then press it once, firmly. If it still is not heard, raise the microphone sensitivity in Settings.') : null,
+      h('div', { class: 'row' },
+        h('button', { onclick: hearNote }, '▶ Hear it'),
+        !loop ? h('button', { class: trouble[n.bar] > 1 || helpLevel > 1 ? 'primary' : '', onclick: () => startLoop(n.bar) }, 'Practise this bar') : null,
+        rules().skip ? h('button', { onclick: skip }, 'Skip note') : null),
+    ];
+    coach.replaceChildren(...parts.filter(Boolean));
+    coach.hidden = false;
+  }
+  function skip() {
+    if (!pending) return;
+    dueAt(pending.beat).forEach(n => { n.state = 'good'; });
+    reached = pending.beat;
+    calm(null); message.textContent = ''; checkLoop();
+  }
+  // Repeats one bar, more slowly, until it has been played cleanly twice.
+  function startLoop(bar) {
+    loop = { bar, clean: 0, slips: 0 };
+    if (speed > .5) { speed = .5; speedBtns.forEach(b => b.classList.toggle('on', Number(b.dataset.v) === speed)); }
+    rewind();
+    message.textContent = `Repeating ${barLabel(piece, bar)} slowly. After two clean runs we carry on.`;
+  }
+  function rewind() {
+    const inBar = notes.filter(n => n.bar === loop.bar);
+    inBar.forEach(n => { n.state = ''; n.sounded = false; });
+    now = Math.min(...inBar.map(n => n.beat)) - 1.5; pending = null; reached = -99; painted = ''; holding = null; calm(null);
+  }
+  function checkLoop() {
+    if (!loop || mine().some(n => n.bar === loop.bar && n.state !== 'good')) return;
+    loop.clean = loop.slips ? 0 : loop.clean + 1;
+    loop.slips = 0;
+    if (loop.clean >= 2) { loop = null; message.textContent = 'Well done, you have that bar. Carrying on.'; return; }
+    const done = loop.clean;
+    rewind();
+    message.textContent = done ? 'Clean! Once more.' : 'Once more, nice and slow.';
+  }
+
+  // ---- holding notes for their length
+  function paintHold() {
+    holdBox.hidden = !holding || !running;
+    if (holdBox.hidden) return;
+    holdFill.style.width = Math.min(100, 100 * (Listen.now() - holding.start) / holding.need) + '%';
+  }
+  function held() {
+    const done = holding;
+    holding = null;
+    done.notes.forEach(n => { n.state = 'good'; });
+    water.burst(kb, done.notes[0].midi, '#4fffa8', 16);
+    if (done.need >= .6) cheer('Full note ✓' + (combo > 2 ? `  ×${combo}` : ''), '#4fffa8');
+    checkLoop();
+  }
+  // The note was not held long enough, or the next one came too soon: play it again.
+  function again(word, text) {
+    const bad = holding;
+    holding = null; combo = 0; slips++; if (loop) loop.slips++;
+    bad.notes.forEach(n => { n.state = ''; n.sounded = false; });
+    ignoreUntil = Listen.now() + .35;
+    cheer(word, '#ffd166');
+    if (rules().restartBar && !loop) restartBar(bad.notes[0].bar);
+    else { now = bad.notes[0].beat; reached = -99; calm(null); }
+    message.textContent = text;
+  }
+  function restartBar(bar) {
+    const inBar = notes.filter(n => n.bar === bar);
+    notes.filter(n => n.beat >= Math.min(...inBar.map(x => x.beat))).forEach(n => { n.state = ''; n.sounded = false; });
+    now = Math.min(...inBar.map(n => n.beat)) - 1; pending = null; reached = -99; painted = ''; holding = null; calm(null);
+  }
+  function lifted(m, t, cut, source) {
+    if (mode === 'play') {
+      const n = [...take].reverse().find(x => x.end === undefined && (x.midi - m) % 12 === 0);
+      if (n) n.end = t - pausedFor;
+      return;
+    }
+    if (!holding || !running || paused) return;
+    if (!holding.notes.some(n => n.midi === m || (source === 'mic' && (n.midi - m) % 12 === 0))) return;
+    if (t - holding.start >= holding.need - .15) { held(); return; }
+    const n = holding.notes[0];
+    again(cut ? 'Too quick!' : 'Too short!', `Hold ${sayName(n.midi)} for ${beatsText(n.dur)}${cut ? ' before the next note' : ''}. Play it again.`);
+  }
+
+  async function finish() {
+    running = false; startBtn.textContent = '▶ Again';
+    if (mode === 'watch') { message.textContent = 'Your turn: tap “2 Wait for me” and play it.'; return; }
+    if (mode === 'wait') {
+      Listen.stopMic();
+      logPractice();
+      const notes_ = unheard ? ` ${unheard} note${unheard === 1 ? ' was' : 's were'} passed over.` : '';
+      message.textContent = (slips ? `Finished with ${slips} mistake${slips === 1 ? '' : 's'}.` : 'Finished with no mistakes.') + notes_ + (slips || unheard ? ' Go again, then try “3 Play along”.' : ' Now try “3 Play along”.');
+      return;
+    }
+    const mineToken = token;
+    const url = await Listen.stopRecording();
+    Listen.stopMic();
+    if (mineToken !== token) return;
+    if (!take.length) { message.textContent = 'No notes were heard. Raise the microphone sensitivity in Settings.'; return; }
+    practice(piece, hands, { take, audioUrl: url, speed });
+  }
+
+  let praiseTimer = 0;
+  function cheer(text, colour) {
+    praise.textContent = text; praise.style.color = colour;
+    praise.classList.remove('pop'); void praise.offsetWidth; praise.classList.add('pop');
+    clearTimeout(praiseTimer); praiseTimer = setTimeout(() => { praise.textContent = ''; }, 900);
+  }
+  function hit(n, word) {
+    n.state = 'good'; combo++;
+    water.burst(kb, n.midi, '#4fffa8', 30); water.flash(n.midi, '#4fffa8');
+    cheer(word + (combo > 2 ? `  ×${combo}` : ''), '#4fffa8');
+  }
+
+  function heard(m, t, source) {
+    // Ignore the app's own demonstration notes coming back through the microphone.
+    if (source === 'mic' && Listen.now() < deafUntil) return;
+    // The microphone sometimes picks the octave above or below, so the right note name can count.
+    const same = n => n.midi === m || (source === 'mic' && opts.octave && (n.midi - m) % 12 === 0);
+    hearing.textContent = 'Heard ' + sayName(m);
+    const key = kb.keys.get(m);
+    if (key) { key.classList.add('down'); setTimeout(() => key.classList.remove('down'), 200); }
+    if (!running || paused) return;
+    if (mode === 'wait') {
+      pending = nextNote();
+      if (!pending || Listen.now() < ignoreUntil) return;
+      const rule = rules();
+      if (holding) {
+        // Still holding the note before.
+        if (Listen.now() - holding.start >= holding.need - .15) held();
+        else if (!holding.notes.some(same)) { again('Too quick!', `Let ${sayName(holding.notes[0].midi)} last ${beatsText(holding.notes[0].dur)} first.`); return; }
+        else return;
+        pending = nextNote();
+        if (!pending) return;
+      }
+      if (stuckBeat !== pending.beat) calm(pending.beat);
+      const due = dueAt(pending.beat);
+      let match = due.find(same);
+      if (match && rule.hold) {
+        // How far ahead of the music a note may be played.
+        const before = mine().filter(n => n.beat < pending.beat).pop();
+        const early = before ? (1 - rule.hold) * before.dur + .35 : 1.5;
+        if (pending.beat - now > early) { combo = 0; cheer('Too quick!', '#ffd166'); message.textContent = 'Wait for the note to reach the keys.'; return; }
+        match.state = 'held'; combo++;
+        lastHit = { midi: m, at: t };
+        reached = Math.max(reached, match.beat);
+        water.flash(m, '#4fffa8');
+        if (!dueAt(match.beat).length) {
+          const group = mine().filter(n => n.beat === match.beat);
+          holding = { notes: group, start: t, need: rule.hold * Math.min(...group.map(n => n.dur)) * spb() };
+          holdText.textContent = `Hold for ${beatsText(Math.min(...group.map(n => n.dur)))}`;
+          calm(null); message.textContent = '';
+          if (holding.need < .18) held(); else cheer('Great, hold it', '#4fffa8');
+        }
+        return;
+      }
+      if (!match && rule.skip && !loop) {
+        // Playing the note after the wanted one means the wanted one was played but not caught: carry on.
+        const after = mine().find(n => n.state !== 'good' && n.beat > pending.beat);
+        const repeat = m === lastHit.midi && t - lastHit.at < .6;
+        if (after && !repeat && same(after)) {
+          due.forEach(n => { n.state = 'good'; unheard++; });
+          combo = 0; match = after;
+        }
+      }
+      if (match) {
+        hit(match, 'Great');
+        lastHit = { midi: m, at: t };
+        reached = Math.max(reached, match.beat);
+        if (!dueAt(match.beat).length) { calm(null); message.textContent = ''; }
+        checkLoop();
+      } else if (!(m === lastHit.midi && t - lastHit.at < .6) && !mine().some(n => n.beat === pending.beat && same(n))) {
+        slips++; wrongHere++; combo = 0; lastWrong = m; if (loop) loop.slips++;
+        water.flash(m, '#ff3b3b'); cheer('Not that one', '#ff7b7b');
+        if (rule.restartBar && !loop) restartBar(due[0].bar);
+        else if (helpLevel) showCoach();
+        message.textContent = `${sayName(m)} heard. ${howToFix(due[0].midi, m)}`;
+      }
+    } else if (mode === 'play') {
+      const at = now - Math.max(0, Listen.now() - t) / spb();
+      const match = mine().find(n => same(n) && n.state !== 'good' && Math.abs(n.beat - at) < .8);
+      // Time spent paused is left out, so that a pause is not reported as a late note.
+      take.push({ midi: match ? match.midi : m, t: t - pausedFor, source });
+      if (match) {
+        const off = at - match.beat;
+        hit(match, Math.abs(off) < .25 ? 'Perfect' : off < 0 ? 'Good, a bit early' : 'Good, a bit late');
+      } else { combo = 0; water.flash(m, '#ff3b3b'); }
+    }
+  }
+
+  Listen.onNote = heard;
+  Listen.onRelease = lifted;
+  Listen.onLevel = rms => { meter.style.width = Math.min(100, Math.sqrt(rms) * 220) + '%'; };
+  reset();
+  // Arriving from a marked take: go straight to repeating the bar with the mistake.
+  if (startBar !== undefined) { mode = 'wait'; reset(); startPause().then(() => { if (running) startLoop(startBar); }); }
+  frame = requestAnimationFrame(tick);
+  screen = {
+    leave() { token++; running = false; cancelAnimationFrame(frame); Listen.expect = []; Sound.stop(); Listen.stopRecording(); Listen.stopMic(); },
+    pause() { if (running) setPaused(true); Sound.stop(); },
+    back: home,
+  };
+  window.fallDebug = () => ({ holding: !!holding, helpLevel, speed, loop: loop && loop.clean, now, running, paused, mode, slips, unheard, take: take.length, good: notes.filter(n => n.state === 'good').length, total: mine().length });
+}

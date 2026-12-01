@@ -1,0 +1,199 @@
+'use strict';
+// Turns what is played into a stream of notes: from the microphone, a USB keyboard, or the on-screen keys.
+
+// YIN pitch estimate. Returns {freq, clarity, d}; freq is null when no pitch is clear.
+function yinPitch(buf, rate, lowest = 55) {
+  const maxTau = Math.min(Math.floor(rate / lowest), buf.length >> 1), minTau = Math.floor(rate / 2200);
+  const W = buf.length - maxTau;
+  const d = new Float32Array(maxTau + 1);
+  let sum = 0;
+  d[0] = 1;
+  for (let tau = 1; tau <= maxTau; tau++) {
+    let s = 0;
+    for (let i = 0; i < W; i++) { const x = buf[i] - buf[i + tau]; s += x * x; }
+    sum += s;
+    d[tau] = sum ? s * tau / sum : 1;
+  }
+  let best = -1;
+  for (let tau = Math.max(2, minTau); tau < maxTau; tau++) {
+    if (d[tau] < .18) {
+      while (tau + 1 < maxTau && d[tau + 1] < d[tau]) tau++;
+      best = tau; break;
+    }
+  }
+  if (best < 0) return { freq: null, clarity: 0, d };
+  const a = d[best - 1], b = d[best], c = d[best + 1], den = a - 2 * b + c;
+  const shift = den ? (a - c) / (2 * den) : 0;
+  return { freq: rate / (best + shift), clarity: 1 - b, d };
+}
+
+// Names the note in the newest part of the sound. A short slice answers quickly; low or unclear notes use a longer one.
+// "tuning" is how many cents the piano sits above standard. "expect" lists the notes the music wants next: if the
+// sound is unclear but plainly repeats at the rate of one of them, that note is given the benefit of the doubt.
+function framePitch(buf, rate, tuning = 0, expect = []) {
+  const exact = f => 69 + 12 * Math.log2(f / 440) - tuning / 100;
+  const found = f => {
+    const x = exact(f);
+    return { midi: Math.round(x), cents: Math.round((x - Math.round(x)) * 100 + tuning) };
+  };
+  const short = yinPitch(buf.subarray(buf.length - 2048), rate, 100);
+  if (short.freq >= 130 && short.clarity >= .85) return found(short.freq);
+  const long = yinPitch(buf, rate, 55);
+  if (long.freq && long.clarity > .8) return found(long.freq);
+  for (const m of expect) {
+    if (long.freq && long.clarity > .6 && (Math.round(exact(long.freq)) - m) % 12 === 0) return { midi: m, cents: null };
+    const tau = rate / (440 * Math.pow(2, (m - 69 + tuning / 100) / 12));
+    for (let t = Math.floor(tau * .975); t <= Math.ceil(tau * 1.025) && t < long.d.length; t++) {
+      if (long.d[t] < .3) return { midi: m, cents: null };
+    }
+  }
+  return { midi: null, cents: null };
+}
+
+// Groups pitch frames into separate notes. Feed it one frame about every 16 ms.
+class NoteTracker {
+  constructor(onNote, config = {}, onRelease = null) { this.onNote = onNote; this.config = config; this.onRelease = onRelease; this.reset(); }
+  reset() { this.current = null; this.cand = null; this.count = 0; this.candAt = 0; this.recent = []; this.onsetAt = -1; this.floor = .004; this.quiet = 0; this.lastAt = -9; this.gate = .006; this.sounding = null; this.tail = []; this.gone = 0; }
+  // The note being held has ended. "cut" means a new key press ended it.
+  release(t, cut) {
+    const m = this.sounding;
+    this.sounding = null;
+    if (m !== null && this.onRelease) this.onRelease(m, t, cut);
+  }
+  frame(rms, midi, t) {
+    const sens = this.config.sens || 6;
+    this.floor = rms < this.floor ? rms * .3 + this.floor * .7 : this.floor * 1.001;
+    // Higher sensitivity lets quieter playing through, and takes a smaller jump in loudness to mean a new key.
+    const gate = this.gate = Math.max(.024 * Math.pow(.74, sens - 1), Math.min(.05, this.floor * (3.8 - sens * .15)));
+    if (this.sounding !== null) {
+      // A held piano note fades slowly. Lifting the key makes the loudness fall away sharply.
+      this.tail.push(rms); if (this.tail.length > 10) this.tail.shift();
+      const dropped = rms < Math.max(.0011, Math.min(this.floor * 1.5, gate * .6)) || (t - this.lastAt > .14 && rms < Math.max(...this.tail) * .38);
+      this.gone = dropped ? this.gone + 1 : 0;
+      if (this.gone >= 3) this.release(t - .05, false);
+    }
+    const low = this.recent.length ? Math.min(...this.recent) : 0;
+    // Two notes ringing together make the loudness wobble. A real key press also rises above the recent peak.
+    const peak = this.recent.length ? Math.max(...this.recent) : 0;
+    this.recent.push(rms); if (this.recent.length > 10) this.recent.shift();
+    if (rms > gate && rms > low * (1.65 - sens * .04) + .0015 && rms > peak * 1.07 && t - this.lastAt > .09 && (this.onsetAt < 0 || t - this.onsetAt > .12)) {
+      // A key was struck. Forget the pitch heard so far, which belongs to the note before.
+      this.onsetAt = t; this.cand = null; this.count = 0;
+    }
+    if (rms < gate) {
+      if (++this.quiet >= 6) { this.current = null; this.cand = null; this.count = 0; }
+      return;
+    }
+    this.quiet = 0;
+    if (midi === null) return;
+    if (midi === this.cand) this.count++; else { this.cand = midi; this.count = 1; this.candAt = t; }
+    const struck = this.onsetAt >= 0 && t - this.onsetAt < .35;
+    let accept = false;
+    if (struck) {
+      // Wait just long enough for the new note to fill the listening window.
+      accept = this.count >= 3 && t - this.onsetAt >= (this.config.quick === false ? .1 : .055);
+    } else if (this.current !== null && midi !== this.current && this.count >= 8) {
+      // A change with no new hammer strike: ignore jumps to a harmonic of the note still ringing.
+      accept = ![12, 19, 24].includes(Math.abs(midi - this.current));
+    } else if (this.current === null && this.count >= 8 && t - this.lastAt > .2 && rms > gate * 1.8) accept = true;
+    if (accept) {
+      const at = struck ? this.onsetAt : this.candAt;
+      this.release(at, true);
+      this.current = midi; this.lastAt = t; this.onsetAt = -1; this.recent = [rms];
+      this.sounding = midi; this.tail = [rms]; this.gone = 0;
+      this.onNote(midi, at);
+    }
+  }
+}
+
+const Listen = {
+  onNote: null,   // (midi, seconds, source)
+  onRelease: null, // (midi, seconds, cutByNewNote, source)
+  onLevel: null,  // (rms, midi|null, gate, cents|null)
+  config: { sens: 6, quick: true, tuning: 0 }, // set from the settings page
+  expect: [],     // the notes the current screen is waiting for
+  stream: null, timer: null, recorder: null, chunks: [], midiNames: [],
+  now: () => performance.now() / 1000,
+  emit(midi, t, source) { if (this.onNote) this.onNote(midi, t, source); },
+  usingMidi() { return this.midiNames.length > 0; },
+  lift(midi, t, cut, source) { if (this.onRelease) this.onRelease(midi, t, cut, source); },
+
+  async startMic() {
+    if (this.stream) return true;
+    // A second request made while the first is still opening shares it.
+    if (!this.opening) this.opening = this.openStream().finally(() => { this.opening = null; });
+    await this.opening;
+    return true;
+  },
+  async openStream() {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    this.stream = stream;
+    const ctx = Sound.get();
+    this.source = ctx.createMediaStreamSource(stream);
+    this.analyser = ctx.createAnalyser();
+    this.analyser.fftSize = 4096;
+    this.source.connect(this.analyser);
+    const buf = new Float32Array(this.analyser.fftSize);
+    const tracker = new NoteTracker((m, t) => { if (!this.usingMidi()) this.emit(m, t, 'mic'); }, this.config,
+      (m, t, cut) => { if (!this.usingMidi()) this.lift(m, t, cut, 'mic'); });
+    this.timer = setInterval(() => {
+      this.analyser.getFloatTimeDomainData(buf);
+      // Loudness from only the newest samples, so that a new key strike shows up at once.
+      let s = 0;
+      for (let i = buf.length - 768; i < buf.length; i++) s += buf[i] * buf[i];
+      const rms = Math.sqrt(s / 768);
+      const p = rms >= tracker.gate * .8 ? framePitch(buf, ctx.sampleRate, this.config.tuning, this.expect) : { midi: null, cents: null };
+      tracker.frame(rms, p.midi, this.now());
+      if (this.onLevel) this.onLevel(rms, p.midi, tracker.gate, p.cents);
+    }, 16);
+  },
+  stopMic() {
+    clearInterval(this.timer); this.timer = null;
+    if (this.source) this.source.disconnect();
+    if (this.stream) this.stream.getTracks().forEach(t => t.stop());
+    this.stream = this.source = this.analyser = null;
+  },
+  // Keeps the sound of the take so that it can be played back.
+  startRecording() {
+    this.recorder = null; this.chunks = [];
+    if (!this.stream || !window.MediaRecorder) return;
+    this.recorder = new MediaRecorder(this.stream);
+    this.recorder.ondataavailable = e => { if (e.data.size) this.chunks.push(e.data); };
+    this.recorder.start();
+  },
+  stopRecording() {
+    const r = this.recorder;
+    this.recorder = null;
+    if (!r || r.state === 'inactive') return Promise.resolve(null);
+    return new Promise(done => {
+      r.onstop = () => done(this.chunks.length ? URL.createObjectURL(new Blob(this.chunks, { type: r.mimeType })) : null);
+      r.stop();
+    });
+  },
+
+  midiMessage(status, note, velocity) {
+    const kind = status & 0xf0;
+    if (kind === 0x90 && velocity > 0) this.emit(note, this.now(), 'midi');
+    else if (kind === 0x80 || kind === 0x90) this.lift(note, this.now(), false, 'midi');
+  },
+  initMidi() {
+    if (window.AndroidMidi) { window.AndroidMidi.ready(); return; }
+    if (!navigator.requestMIDIAccess || window.location.hostname === 'piano.local') return;
+    navigator.requestMIDIAccess().then(access => {
+      const hook = () => {
+        this.midiNames = [];
+        access.inputs.forEach(i => {
+          this.midiNames.push(i.name);
+          i.onmidimessage = e => this.midiMessage(e.data[0], e.data[1], e.data[2]);
+        });
+        if (this.onDevices) this.onDevices();
+      };
+      access.onstatechange = hook; hook();
+    }).catch(() => {});
+  },
+};
+// Called by the Android app.
+window.midiIn = (s, n, v) => Listen.midiMessage(s, n, v);
+window.midiDevices = names => { Listen.midiNames = names; if (Listen.onDevices) Listen.onDevices(); };

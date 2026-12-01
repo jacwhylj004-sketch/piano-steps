@@ -1,0 +1,68 @@
+{
+    "build":  2,
+    "name":  "1.1",
+    "shell":  2,
+    "notes":  "Smoother listening, note lengths with a strictness setting, a piano course, sheet music above the falling notes, smaller keys, settings and updates.",
+    "files":  [
+                  {
+                      "path":  "app.js",
+                      "sha256":  "9f75c27d1164ae1176784c80738cd4fffda6c46bff75743e5ddfdfddd562b917",
+                      "size":  20376
+                  },
+                  {
+                      "path":  "compare.js",
+                      "sha256":  "459958a63a0baf5e0eabb4780ad2a537904d722c3166f3239032ae9507b74f63",
+                      "size":  9611
+                  },
+                  {
+                      "path":  "course.js",
+                      "sha256":  "cb84bb9816365704525bd8804d3f2fbd2845029b852577502199fab33e740c80",
+                      "size":  4876
+                  },
+                  {
+                      "path":  "falling.js",
+                      "sha256":  "c8bcd61008939b6566115ee258d06d8188f1118f9a83d9997e3fc9de43948da4",
+                      "size":  22736
+                  },
+                  {
+                      "path":  "index.html",
+                      "sha256":  "853f97c2774b3b3ccce45766345106a30a6c2b02cf41f100307adc6f3d15db6e",
+                      "size":  906
+                  },
+                  {
+                      "path":  "listen.js",
+                      "sha256":  "49029021a6745aaed894181103e6541f1807ddb2aad927a493fb5d21d1e064e0",
+                      "size":  9915
+                  },
+                  {
+                      "path":  "music.js",
+                      "sha256":  "4ff6680e75d3788bfd0f539aaa8c50db3b0fd8e64af3b0c15ba508f79d958b34",
+                      "size":  11351
+                  },
+                  {
+                      "path":  "settings.js",
+                      "sha256":  "a9dd1a1f549477256560175428bb587c70831283f9ebd5cbf5d775f6bec26199",
+                      "size":  9804
+                  },
+                  {
+                      "path":  "sheet.js",
+                      "sha256":  "e609580c06a811eba661cb5227d9403c77f9a953583ba93c6b3429e1381267bd",
+                      "size":  10156
+                  },
+                  {
+                      "path":  "style.css",
+                      "sha256":  "3ac310e9d5624871ad3aa50d64dcc08a91d7849b783bdd9570635c687f4152c1",
+                      "size":  9293
+                  },
+                  {
+                      "path":  "version.json",
+                      "sha256":  "aeb736eb84a42c12dbd473f2a04d90285a4998f586b9595c9d0ca68c7907daf9",
+                      "size":  227
+                  },
+                  {
+                      "path":  "waterfall.js",
+                      "sha256":  "307080b8c945f6a6fb89404ff13b151ba4e703212e4cc304ca0103a296cff6f9",
+                      "size":  4505
+                  }
+              ]
+}
