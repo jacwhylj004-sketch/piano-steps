@@ -1,6 +1,6 @@
 {
-    "build":  5,
-    "name":  "1.4",
+    "build":  6,
+    "name":  "1.5",
     "shell":  2,
-    "notes":  "Your whole sheet of Je te laisserai des mots is now exact: the held chords in bars 33 to 40 and 85 to 88 match your sheet."
+    "notes":  "Better chord and cluster listening, a Learn my piano step in Settings, a raw microphone option in the new app file, and the song lessons start at a slower speed."
 }

@@ -92,6 +92,108 @@ function judgeChord(found, before, want, ringing, tuning = 0, settled = false) {
   return { present, extra: extra.map(p => Math.round(69 + 12 * Math.log2(p.f / 440) - tuning / 100)) };
 }
 
+// ---- Template matching, for clusters of neighbouring notes.
+// Notes a tone or a semitone apart are too close for the peaks of their lowest partials to be told apart, but their higher
+// partials are not. So the sound is explained as a sum of the known notes ("supervised" non-negative matrix factorisation,
+// as in score-informed piano transcription): each note has a template, the spectrum of its partials, and only how loud
+// each note is has to be found. Templates come from the notes the player recorded with "Learn my piano", else from a
+// general piano model with slightly stretched partials.
+const TEMPLATE_LOW = 55, TEMPLATE_HIGH = 4500;
+const templateCache = new Map();
+const learnedTemplates = { rate: 0, from: 0, notes: {} }; // set from the saved "Learn my piano" recordings
+function templateBand(rate) { return { from: Math.ceil(TEMPLATE_LOW * FFT_SIZE / rate), to: Math.floor(TEMPLATE_HIGH * FFT_SIZE / rate) }; }
+// Size of a Hann-window peak, d bins away from its centre.
+function lobe(d) {
+  d = Math.abs(d);
+  if (d >= 3) return 0;
+  if (d < 1e-6) return 1;
+  if (Math.abs(d - 1) < 1e-6) return .5;
+  return Math.abs(Math.sin(Math.PI * d) / (Math.PI * d * (1 - d * d)));
+}
+function normalised(t) {
+  let s = 0;
+  for (let i = 0; i < t.length; i++) s += t[i] * t[i];
+  s = Math.sqrt(s) || 1;
+  for (let i = 0; i < t.length; i++) t[i] /= s;
+  return t;
+}
+function noteTemplate(m, rate, tuning = 0) {
+  const key = `${m}|${rate}|${tuning}|${learnedTemplates.rate}`;
+  if (templateCache.has(key)) return templateCache.get(key);
+  const { from, to } = templateBand(rate);
+  let t;
+  const learned = learnedTemplates.rate === rate && learnedTemplates.from === from && learnedTemplates.notes[m];
+  if (learned && learned.length === to - from + 1) t = Float32Array.from(learned);
+  else {
+    t = new Float32Array(to - from + 1);
+    const f0 = noteFreq(m, tuning), B = m < 36 ? .0006 : m > 84 ? .002 : .0003;
+    const amps = [1, .75, .55, .4, .3, .22, .16, .12, .09, .07, .05, .04];
+    for (let h = 1; h <= amps.length; h++) {
+      const f = h * f0 * Math.sqrt(1 + B * h * h);
+      if (f > TEMPLATE_HIGH) break;
+      const c = f * FFT_SIZE / rate;
+      for (let i = Math.max(from, Math.floor(c) - 3); i <= Math.min(to, Math.ceil(c) + 3); i++) t[i - from] += amps[h - 1] * lobe(i - c);
+    }
+  }
+  normalised(t);
+  templateCache.set(key, t);
+  return t;
+}
+// The spectrum of a note as played, from FFT_SIZE samples (for "Learn my piano"). Returns the template to save.
+function recordTemplate(samples, rate) {
+  const { from, to } = templateBand(rate), mag = spectrum(samples), t = new Float32Array(to - from + 1);
+  for (let i = from; i <= to; i++) t[i - from] = mag[i];
+  return normalised(t);
+}
+function useLearnedTemplates(rate, from, notes) { learnedTemplates.rate = rate; learnedTemplates.from = from; learnedTemplates.notes = notes || {}; templateCache.clear(); }
+const hasLearned = (m, rate) => learnedTemplates.rate === rate && !!learnedTemplates.notes[m];
+
+// How loud each template is in the spectrum: v is about sum(h[k] * templates[k]), with h not below zero.
+function templateLoudness(v, templates, iterations = 40) {
+  const K = templates.length, G = new Float32Array(K * K), b = new Float32Array(K), h = new Float32Array(K).fill(.2);
+  for (let i = 0; i < K; i++) {
+    for (let j = i; j < K; j++) {
+      let s = 0;
+      for (let x = 0; x < v.length; x++) s += templates[i][x] * templates[j][x];
+      G[i * K + j] = G[j * K + i] = s;
+    }
+    let s = 0;
+    for (let x = 0; x < v.length; x++) s += templates[i][x] * v[x];
+    b[i] = s;
+  }
+  for (let it = 0; it < iterations; it++) {
+    for (let i = 0; i < K; i++) {
+      let den = 1e-9;
+      for (let j = 0; j < K; j++) den += G[i * K + j] * h[j];
+      h[i] *= b[i] / den;
+    }
+  }
+  return h;
+}
+// Which of the wanted notes are in the sound, and which neighbouring notes (that nothing explains) are there instead.
+function judgeTemplates(mag, rate, tuning, want, ringing) {
+  const { from, to } = templateBand(rate), v = mag.subarray(from, to + 1);
+  const known = [...new Set([...want, ...ringing])], others = [];
+  for (const m of want) for (const d of [-2, -1, 1, 2]) if (!known.includes(m + d) && !others.includes(m + d)) others.push(m + d);
+  const notes = [...known, ...others], flat = normalised(new Float32Array(v.length).fill(1));
+  const loud = templateLoudness(v, [...notes.map(m => noteTemplate(m, rate, tuning)), flat]);
+  const level = new Map(notes.map((m, i) => [m, loud[i]]));
+  const wanted = want.map(m => level.get(m)).sort((a, b) => b - a), ref = wanted[Math.min(2, wanted.length - 1)] || 0;
+  let norm = 0;
+  for (let x = 0; x < v.length; x++) norm += v[x] * v[x];
+  norm = Math.sqrt(norm);
+  // In tests a note that is played measures 0.75 to 1.4 of the typical note, one that is left out 0.15 or less, and a
+  // neighbour that was played instead of it about 0.9.
+  const floor = Math.max(.38 * ref, .025 * norm), isLoud = m => level.get(m) >= floor;
+  return {
+    // A note an octave above another wanted note shares all its partials with it, so it cannot be told apart: it is
+    // taken as played when the lower one is.
+    present: want.filter(m => isLoud(m) || (want.includes(m - 12) && isLoud(m - 12))),
+    extra: others.filter(m => level.get(m) >= Math.max(.7 * ref, .05 * norm)),
+    level,
+  };
+}
+
 // Follows key strikes and reports the notes of a chord. Feed it a frame about every 16 ms, like NoteTracker.
 class ChordTracker {
   constructor(onNote, config = {}, onRelease = null) { this.onNote = onNote; this.config = config; this.onRelease = onRelease; this.reset(); }
@@ -127,28 +229,68 @@ class ChordTracker {
         // A quickly repeated note may not seem to grow. If a key was certainly struck and nothing else new can be
         // found, it was that note again.
         if (!present.length && !k.told.size && age >= .09 && k.clear && !due.extra.length) present = judgeChord(look(), k.before, k.first, k.ringing, tuning, true).present;
+        // Clusters of neighbouring notes: match the sound against each note's template to find the ones the peaks hid.
+        // Only chords with neighbouring notes need it: for the others the peaks are clear and catch wrong notes better.
+        const cluster = ChordTracker.templates && k.first.length >= 3 && k.first.some((a, i) => k.first.some((b, j) => j > i && Math.abs(a - b) <= 2));
+        let hidden = [], clusterExtra = [];
+        if (cluster) {
+          // The peaks alone cannot tell neighbouring notes apart (a left-out note looks present, a hidden one missing), so
+          // the templates decide. Notes that may still be ringing from before keep the usual check.
+          if (age >= .06) {
+            const found = judgeTemplates(bins(), rate, tuning, k.first, k.ringing);
+            const usual = present;
+            present = k.first.filter(m => k.ringing.includes(m) ? usual.includes(m) : found.present.includes(m));
+            hidden = present.filter(m => !usual.includes(m));
+            clusterExtra = found.extra;
+          } else present = [];
+        }
         // Report each note as soon as it is clear.
-        for (const m of present) {
+        if (cluster && !k.group) k.group = k.first.filter(m => k.first.some(n => n !== m && Math.abs(n - m) <= 2));
+        for (const m of [...present, ...hidden]) {
           if (k.told.has(m)) continue;
           k.told.add(m);
-          this.held.set(m, { at: k.t, level: strength(look(), m, tuning), gone: 0 });
+          const group = k.group && k.group.includes(m) ? k.group : undefined;
+          // A cluster note's own peaks are lost among its neighbours, so its loudness is measured by its template instead.
+          this.held.set(m, { at: k.t, level: group ? 0 : strength(look(), m, tuning), gone: 0, group });
           this.onNote(m, k.t);
         }
         if (k.first.every(m => k.told.has(m))) this.strike = null;
         else if (age > .22) {
           // The notes due are not all there: report what was played instead.
           if (!k.first.some(m => k.told.has(m))) for (const m of due.extra.slice(0, 2)) this.onNote(m, k.t);
+          // A neighbouring note was played where one of the cluster should be.
+          else if (clusterExtra.length && k.first.some(m => !k.told.has(m))) for (const m of clusterExtra.slice(0, 2)) this.onNote(m, k.t);
           this.strike = null;
         }
       }
     }
     // A reported note has ended when it has mostly vanished from the sound.
+    let groupLevel = null;
+    const levelsOfGroups = () => {
+      if (groupLevel) return groupLevel;
+      groupLevel = new Map();
+      const members = [...this.held].filter(([, h]) => h.group).map(([m]) => m);
+      if (members.length) {
+        const { from, to } = templateBand(rate), v = bins().subarray(from, to + 1);
+        const loud = templateLoudness(v, [...members.map(m => noteTemplate(m, rate, tuning)), normalised(new Float32Array(v.length).fill(1))], 25);
+        members.forEach((m, i) => groupLevel.set(m, loud[i]));
+      }
+      return groupLevel;
+    };
     for (const [m, h] of this.held) {
       if (t - h.at < .15) continue;
-      const s = rms < Math.max(.0006, Math.min(this.floor * 1.5, gate * .6)) ? 0 : strength(lookFaint(), m, tuning);
+      const quiet = rms < Math.max(.0006, Math.min(this.floor * 1.5, gate * .6));
+      const s = quiet ? 0 : h.group ? levelsOfGroups().get(m) || 0 : strength(lookFaint(), m, tuning);
       h.level = Math.max(h.level * .975, s);
       h.gone = s < h.level * .22 ? h.gone + 1 : 0;
-      if (h.gone >= 3) { this.held.delete(m); if (this.onRelease) this.onRelease(m, t - .07, false); }
+      if (h.gone >= 3) {
+        if (h.group) {
+          // Notes of a cluster are pressed and let go together, so they end when about half of them have faded.
+          const alive = h.group.filter(n => this.held.has(n));
+          if (alive.filter(n => this.held.get(n).gone >= 3).length * 2 < alive.length) continue;
+          for (const n of h.group) if (this.held.has(n)) { this.held.delete(n); if (this.onRelease) this.onRelease(n, t - .07, false); }
+        } else { this.held.delete(m); if (this.onRelease) this.onRelease(m, t - .07, false); }
+      }
     }
     // Keep one snapshot from about 100 ms ago.
     if (!this.history.length || t - this.history[this.history.length - 1].t > .045) {
@@ -157,3 +299,4 @@ class ChordTracker {
     }
   }
 }
+ChordTracker.templates = true; // template matching for clusters of neighbouring notes (tests switch it off to compare)

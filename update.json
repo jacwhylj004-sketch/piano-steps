@@ -1,13 +1,13 @@
 {
-    "build":  5,
-    "name":  "1.4",
+    "build":  6,
+    "name":  "1.5",
     "shell":  2,
-    "notes":  "Your whole sheet of Je te laisserai des mots is now exact: the held chords in bars 33 to 40 and 85 to 88 match your sheet.",
+    "notes":  "Better chord and cluster listening, a Learn my piano step in Settings, a raw microphone option in the new app file, and the song lessons start at a slower speed.",
     "files":  [
                   {
                       "path":  "app.js",
-                      "sha256":  "e8ec470d1076fa822e59f84320364d51fb2308b7364872c0c39581acc7e51677",
-                      "size":  22392
+                      "sha256":  "3e1503bcf078e936d0fcc1d213a92126dffca76e20b1884409f6f13bb49e98d8",
+                      "size":  22424
                   },
                   {
                       "path":  "compare.js",
@@ -26,17 +26,22 @@
                   },
                   {
                       "path":  "index.html",
-                      "sha256":  "fe2a609f08e76e7853d3a81081e3532655d02a92c1e0585c9f01e18756365082",
-                      "size":  970
+                      "sha256":  "d174385d64702cda785117b397cc28984300c6c639aca5fb60f1bc4724a4f257",
+                      "size":  1003
+                  },
+                  {
+                      "path":  "learn.js",
+                      "sha256":  "5c18dc0ac1f4263200edbe222bde932f17b2f8439d768d936ef656faa6876c8d",
+                      "size":  6224
                   },
                   {
                       "path":  "listen.js",
-                      "sha256":  "8981a51435d5bf1b4759a18f3939ef863432eefd1bf9dca4b3dfc1621a9c0e8d",
-                      "size":  10639
+                      "sha256":  "bc490b76440342ee0178c5b0117147061f4d098590bfc4c310f29adf35d9c127",
+                      "size":  14134
                   },
                   {
                       "path":  "mine.js",
-                      "sha256":  "305ab7e2eb41d3e435e1104a36bc13f4b1d5d9a85c4b22a7f1bce749a8d7083d",
+                      "sha256":  "2cd5ee75728981a25c33bc7e5420631c2f19a57469d93203cfc86b4fffc897bc",
                       "size":  6392
                   },
                   {
@@ -46,13 +51,13 @@
                   },
                   {
                       "path":  "poly.js",
-                      "sha256":  "696b23cbb9bac881b3212a8c59db45460e095fea61863eb43b741cba09779e96",
-                      "size":  8864
+                      "sha256":  "b146ffadfd759321383eb3bc6403b073fa396d42d1624e01b83c0a35f7e22986",
+                      "size":  17083
                   },
                   {
                       "path":  "settings.js",
-                      "sha256":  "a9dd1a1f549477256560175428bb587c70831283f9ebd5cbf5d775f6bec26199",
-                      "size":  9804
+                      "sha256":  "7f0130b8a061a82bd18f35316afdfc3f102b1316a6d3131e834b729e347e37d3",
+                      "size":  10359
                   },
                   {
                       "path":  "sheet.js",
@@ -66,8 +71,8 @@
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "c1bef2cbb51b9b0b0160a08fe09e6885d54d6b84d9621a3b19da9c96645ce41b",
-                      "size":  201
+                      "sha256":  "7d4b09542ff0515c1eb1fd6af43f43b41aab43ed13dc8519d6d56b6d64a3d238",
+                      "size":  240
                   },
                   {
                       "path":  "waterfall.js",

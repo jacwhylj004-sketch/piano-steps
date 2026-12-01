@@ -43,7 +43,7 @@ let screen = null; // {leave()}
 function show(title, back, ...tools) {
   if (screen && screen.leave) screen.leave();
   screen = null;
-  Sound.stop(); Listen.onNote = Listen.onRelease = Listen.onLevel = Listen.onDevices = null;
+  Sound.stop(); Listen.onNote = Listen.onRelease = Listen.onLevel = Listen.onDevices = Listen.onFrame = null;
   Listen.poly = false; Listen.expect = []; Listen.ringing = []; Listen.first = [];
   $('#title').textContent = title;
   $('#back').hidden = !back;
@@ -132,7 +132,7 @@ function micCheck() {
   const kbHost = h('div', { class: 'kbwrap' });
   main.append(kbHost);
   const kb = new Keyboard(kbHost, ...keyRange([48, 83]), m => Sound.note(m, .7));
-  const device = () => status.textContent = Listen.usingMidi() ? 'USB keyboard connected: ' + Listen.midiNames.join(', ') : 'Listening through the microphone';
+  const device = () => status.textContent = Listen.usingMidi() ? 'USB keyboard connected: ' + Listen.midiNames.join(', ') : `Listening: ${Listen.sourceText || 'microphone'}`;
   Listen.onDevices = device;
   Listen.onNote = m => { big.textContent = sayName(m); kb.clear(); kb.mark(m, 'want'); };
   Listen.onLevel = rms => bar.style.width = Math.min(100, Math.sqrt(rms) * 220) + '%';

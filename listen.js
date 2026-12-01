@@ -128,40 +128,91 @@ const Listen = {
     await this.opening;
     return true;
   },
+  // The tablet app can read the microphone directly (RawMic.java): no automatic volume, noise removal or echo control,
+  // which would otherwise blur soft notes and chords. Returns { rate, read(buf) } or null to use the browser's microphone.
+  async openNative() {
+    try {
+      const A = window.AndroidAudio;
+      if (!A) return null;
+      if (!A.permitted()) { // the first time, the browser asks for the permission
+        const probe = await navigator.mediaDevices.getUserMedia({ audio: true });
+        probe.getTracks().forEach(t => t.stop());
+      }
+      const kind = A.start();
+      if (!kind) return null;
+      const ring = new Float32Array(4096);
+      let lastData = performance.now();
+      this.native = { kind, chunks: null };
+      this.sourceText = `Raw microphone (${kind})`;
+      return {
+        rate: A.rate(),
+        read: buf => {
+          const text = A.read();
+          if (text) {
+            const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0)), pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+            const n = Math.min(pcm.length, ring.length);
+            ring.copyWithin(0, n);
+            for (let i = 0; i < n; i++) ring[ring.length - n + i] = pcm[pcm.length - n + i] / 32768;
+            if (this.native && this.native.chunks) this.native.chunks.push(Float32Array.from(ring.subarray(ring.length - n)));
+            lastData = performance.now();
+          } else if (performance.now() - lastData > 700) { A.start(); lastData = performance.now(); } // it was stopped, e.g. by the screen turning off
+          buf.set(ring);
+        },
+      };
+    } catch (e) {
+      this.native = null;
+      return null;
+    }
+  },
   async openStream() {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-    });
-    this.stream = stream;
-    const ctx = Sound.get();
-    this.source = ctx.createMediaStreamSource(stream);
-    this.analyser = ctx.createAnalyser();
-    this.analyser.fftSize = 4096;
-    this.source.connect(this.analyser);
-    const buf = new Float32Array(this.analyser.fftSize);
+    const raw = !window.AndroidAudio || store.data.opts.rawMic === false ? null : await this.openNative();
+    let rate, read;
+    if (raw) {
+      this.stream = { getTracks: () => [] };
+      ({ rate, read } = raw);
+    } else {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+      this.stream = stream;
+      const ctx = Sound.get();
+      this.source = ctx.createMediaStreamSource(stream);
+      this.analyser = ctx.createAnalyser();
+      this.analyser.fftSize = 4096;
+      this.source.connect(this.analyser);
+      this.sourceText = 'Browser microphone';
+      rate = ctx.sampleRate;
+      read = buf => this.analyser.getFloatTimeDomainData(buf);
+    }
+    this.rate = rate;
+    if (window.Learn) Learn.apply(rate); // the notes the player recorded with "Learn my piano"
+    const buf = new Float32Array(4096);
     const tracker = new NoteTracker((m, t) => { if (!this.usingMidi()) this.emit(m, t, 'mic'); }, this.config,
       (m, t, cut) => { if (!this.usingMidi()) this.lift(m, t, cut, 'mic'); });
     // Music with several notes at once is checked against the spectrum instead (poly.js).
     const chords = new ChordTracker((m, t) => { if (!this.usingMidi()) this.emit(m, t, 'mic'); }, this.config,
       (m, t, cut) => { if (!this.usingMidi()) this.lift(m, t, cut, 'mic'); });
     this.timer = setInterval(() => {
-      this.analyser.getFloatTimeDomainData(buf);
+      read(buf);
       // Loudness from only the newest samples, so that a new key strike shows up at once.
       let s = 0;
       for (let i = buf.length - 768; i < buf.length; i++) s += buf[i] * buf[i];
       const rms = Math.sqrt(s / 768);
+      // "Learn my piano" takes the raw sound for itself.
+      if (this.onFrame) { this.onFrame(rms, buf, rate, this.now()); return; }
       if (this.poly) {
-        chords.frame(rms, buf, ctx.sampleRate, this.now(), this.expect, this.ringing, this.first.length ? this.first : this.expect);
+        chords.frame(rms, buf, rate, this.now(), this.expect, this.ringing, this.first.length ? this.first : this.expect);
         if (this.onLevel) this.onLevel(rms, null, chords.gate, null);
         return;
       }
-      const p = rms >= tracker.gate * .8 ? framePitch(buf, ctx.sampleRate, this.config.tuning, this.expect) : { midi: null, cents: null };
+      const p = rms >= tracker.gate * .8 ? framePitch(buf, rate, this.config.tuning, this.expect) : { midi: null, cents: null };
       tracker.frame(rms, p.midi, this.now());
       if (this.onLevel) this.onLevel(rms, p.midi, tracker.gate, p.cents);
     }, 16);
   },
   stopMic() {
     clearInterval(this.timer); this.timer = null;
+    if (this.native) { try { window.AndroidAudio.stop(); } catch (e) { /* already stopped */ } this.native = null; }
     if (this.source) this.source.disconnect();
     if (this.stream) this.stream.getTracks().forEach(t => t.stop());
     this.stream = this.source = this.analyser = null;
@@ -169,12 +220,26 @@ const Listen = {
   // Keeps the sound of the take so that it can be played back.
   startRecording() {
     this.recorder = null; this.chunks = [];
+    if (this.native) { this.native.chunks = []; return; } // the raw microphone is kept as a WAV file
     if (!this.stream || !window.MediaRecorder) return;
     this.recorder = new MediaRecorder(this.stream);
     this.recorder.ondataavailable = e => { if (e.data.size) this.chunks.push(e.data); };
     this.recorder.start();
   },
   stopRecording() {
+    if (this.native && this.native.chunks) {
+      const parts = this.native.chunks; this.native.chunks = null;
+      const total = parts.reduce((n, c) => n + c.length, 0);
+      if (!total) return Promise.resolve(null);
+      const wav = new DataView(new ArrayBuffer(44 + total * 2)), rate = this.rate;
+      const text = (at, s) => [...s].forEach((c, i) => wav.setUint8(at + i, c.charCodeAt(0)));
+      text(0, 'RIFF'); wav.setUint32(4, 36 + total * 2, true); text(8, 'WAVEfmt '); wav.setUint32(16, 16, true); wav.setUint16(20, 1, true);
+      wav.setUint16(22, 1, true); wav.setUint32(24, rate, true); wav.setUint32(28, rate * 2, true); wav.setUint16(32, 2, true); wav.setUint16(34, 16, true);
+      text(36, 'data'); wav.setUint32(40, total * 2, true);
+      let at = 44;
+      for (const c of parts) for (let i = 0; i < c.length; i++, at += 2) wav.setInt16(at, Math.max(-1, Math.min(1, c[i])) * 32767, true);
+      return Promise.resolve(URL.createObjectURL(new Blob([wav], { type: 'audio/wav' })));
+    }
     const r = this.recorder;
     this.recorder = null;
     if (!r || r.state === 'inactive') return Promise.resolve(null);

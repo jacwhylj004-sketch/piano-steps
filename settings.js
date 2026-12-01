@@ -4,7 +4,7 @@ const DEFAULTS = {
   sens: 6, quick: true, octave: true, tuning: 0, strict: 'normal',
   helpAfter: 8, helpSound: false,
   strip: true, kbSize: 'small', kbKeys: '4', labels: true, ahead: 4.5,
-  names: true, fingers: true, rhythm: true, goal: 3,
+  names: true, fingers: true, rhythm: true, goal: 3, rawMic: true,
 };
 const KB_HEIGHT = { small: 92, medium: 122, large: 160 };
 
@@ -136,11 +136,13 @@ function settings(back = home) {
       slider('sens', 'Microphone sensitivity', 'Raise it if soft notes are missed. Lower it if room noise counts as notes.', 1, 10, 1, v => `${v} of 10`),
       h('div', { class: 'tester' }, testBtn, h('div', { class: 'level gauge' }, level, mark), heardText),
       h('small', {}, 'The white line is the quietest sound that counts. Your playing should pass it; a quiet room should not.'),
+      window.AndroidAudio ? toggle('rawMic', 'Raw microphone', 'Reads the tablet microphone without automatic volume or noise removal, which blurs soft notes and chords. Turn off if listening stops working.') : null,
       choose('quick', 'Response', 'Fast names notes sooner. Careful waits a little longer to be surer.', [[true, 'Fast'], [false, 'Careful']]),
       toggle('octave', 'Accept the right note in any octave', 'The microphone can hear a note an octave out. Turn off to be strict.'),
       slider('tuning', 'Piano tuning', 'For a piano that is a little flat or sharp.', -50, 50, 1, cents, input => { tuningBox = input; }),
       row('Match my piano', 'Listens for 10 seconds and sets the tuning for you.', h('button', { onclick: matchTuning }, 'Start matching')),
-      tuneStatus),
+      tuneStatus,
+      row('Learn my piano', Learn.count() ? `${Learn.count()} notes learned. The app uses them to tell chords and close notes apart.` : 'Play each key once so the app knows the sound of your piano. Best for chords.', h('button', { onclick: () => learnPiano(() => settings(back)) }, Learn.count() ? 'Learn more' : 'Start'))),
     panel('Practising',
       choose('helpAfter', 'Help when stuck', 'How long to wait before the coach appears.', [[5, '5 s'], [8, '8 s'], [15, '15 s'], [0, 'Off']]),
       toggle('helpSound', 'Play the note when helping', 'The microphone pauses for a moment while it plays.'),
