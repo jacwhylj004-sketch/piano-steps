@@ -9,6 +9,7 @@ const store = {
 store.data.best ||= {};
 store.data.days ||= {};
 store.data.passed ||= {};
+store.data.open ||= {};
 
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 // Counts finished practice runs for the daily goal and the streak.
@@ -72,20 +73,42 @@ function home() {
     h('div', { class: 'card' }, h('strong', {}, `${Math.min(today, goal)} / ${goal}`), h('small', {}, today >= goal ? 'daily goal reached' : 'practice runs today')),
     h('button', { class: 'card next', onclick: course }, h('strong', {}, 'Piano course ▸'),
       h('small', {}, next ? `${done} of ${all} lessons passed. Next: ${nextPiece.title}` : 'Every lesson passed'))));
-  wrap.append(h('h2', {}, 'All pieces'));
+  const card = p => {
+    const best = store.data.best[p.id];
+    return h('button', { class: 'card', onclick: () => falling(p) },
+      h('b', {}, p.title),
+      h('small', {}, `${p.by} · ${p.parts.R && p.parts.L ? 'either hand' : p.parts.R ? 'right hand' : 'left hand'}`),
+      h('span', { class: 'stars' }, best === undefined ? 'Not recorded yet' : `${stars(best)}  best ${best}%`));
+  };
+  const mine = PIECES.filter(p => p.mine && !p.lesson), claudes = PIECES.filter(p => !p.mine);
+  // A lesson card: one part of one of my songs, for one hand or both.
+  const lessonCard = (lesson, [id, hand]) => {
+    const key = stepKey(id, hand), score = store.data.passed[key], p = PIECES.find(x => x.id === id);
+    return h('button', { class: 'card', onclick: () => falling(p, handList(hand)) },
+      h('b', {}, HAND_NAME[hand][0].toUpperCase() + HAND_NAME[hand].slice(1)), h('small', {}, `${lesson.name} · ${lesson.bars}`),
+      h('span', { class: 'stars' }, score === undefined ? 'Not recorded yet' : `${score >= rules().pass ? '✓ passed' : 'best'} ${score}%`));
+  };
+  const songBlock = p => [
+    h('div', { class: 'grid' }, h('button', { class: 'card', onclick: () => falling(p, ['R', 'L']) },
+      h('b', {}, p.title), h('small', {}, `${p.by} · both hands`),
+      h('span', { class: 'stars' }, store.data.best[p.id] === undefined ? 'Not recorded yet' : `${stars(store.data.best[p.id])}  best ${store.data.best[p.id]}%`))),
+    ...(window.MY_LESSONS && p.id === 'jtldm' ? [
+      h('h3', {}, 'Learn it a part at a time'),
+      h('p', { class: 'hint' }, 'Do the parts in order: right hand, left hand, then both. Each part goes from Watch to Wait for me to Play along.'),
+      ...MY_LESSONS.flatMap(l => [h('h3', { class: 'part' }, `${l.name} (${l.bars})`), h('div', { class: 'grid' }, ...l.steps.map(s => lessonCard(l, s)))])] : [])];
+  // Each section is a drop-down; whether it is open is remembered.
+  const dropdown = (key, title, count, ...content) => {
+    const d = h('details', { class: 'drop' }, h('summary', {}, h('span', {}, title), h('small', {}, `${count} ${count === 1 ? 'song' : 'songs'}`)), ...content);
+    d.open = !!store.data.open[key];
+    d.addEventListener('toggle', () => { store.data.open[key] = d.open; store.save(); });
+    return d;
+  };
+  wrap.append(dropdown('mine', 'My songs', mine.length,
+    ...(mine.length ? mine.flatMap(songBlock) : [h('p', { class: 'hint' }, 'The songs you pick will appear here. Tell Claude which ones to add.')])));
   const levels = { 1: 'Beginner', 2: 'Getting going', 3: 'Next challenge', 4: 'Classical' };
-  for (const lv of [1, 2, 3, 4]) {
-    wrap.append(h('h2', {}, levels[lv]));
-    const grid = h('div', { class: 'grid' });
-    PIECES.filter(p => p.level === lv).forEach(p => {
-      const best = store.data.best[p.id];
-      grid.append(h('button', { class: 'card', onclick: () => falling(p) },
-        h('b', {}, p.title),
-        h('small', {}, `${p.by} · ${p.parts.R && p.parts.L ? 'either hand' : p.parts.R ? 'right hand' : 'left hand'}`),
-        h('span', { class: 'stars' }, best === undefined ? 'Not recorded yet' : `${stars(best)}  best ${best}%`)));
-    });
-    wrap.append(grid);
-  }
+  const groups = [];
+  for (const lv of [1, 2, 3, 4]) groups.push(h('h3', {}, levels[lv]), h('div', { class: 'grid' }, ...claudes.filter(p => p.level === lv).map(card)));
+  wrap.append(dropdown('claude', 'Claude’s songs', claudes.length, ...groups));
   main.append(wrap);
 }
 

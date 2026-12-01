@@ -26,7 +26,9 @@ function parsePart(text, hand, usePos) {
     for (const tok of barText.trim().split(/\s+/)) {
       if (!tok) continue;
       const [pitch, len, finger] = tok.split(':');
-      const dur = len ? Number(len) : 1;
+      // "E5:.5&2" is a note tied over the bar line: it lasts 2.5 beats but the bar only counts the first .5
+      const lens = len ? len.split('&').map(Number) : [1];
+      const dur = lens.reduce((a, b) => a + b, 0), advance = lens[0];
       const notes = pitch === 'r' ? [] : pitch.split('+').map(p => {
         const n = parsePitch(p);
         n.finger = finger ? Number(finger) : (usePos ? HANDPOS[hand][p] : undefined);
@@ -34,7 +36,7 @@ function parsePart(text, hand, usePos) {
         return n;
       });
       bar.events.push({ beat, dur, notes });
-      beat += dur;
+      beat += advance;
     }
     bar.length = beat - bar.start;
     bars.push(bar);
