@@ -4,7 +4,7 @@ const DEFAULTS = {
   sens: 6, quick: true, octave: true, tuning: 0, strict: 'normal',
   helpAfter: 8, helpSound: false,
   strip: true, kbSize: 'small', kbKeys: '4', labels: true, ahead: 4.5,
-  names: true, fingers: true, rhythm: true, goal: 3, rawMic: true,
+  names: true, fingers: true, rhythm: true, goal: 3, rawMic: true, ai: true,
   autoTune: true, autoTuning: null, micGain: 0, // what the app has learned about the piano and the microphone
 };
 const KB_HEIGHT = { small: 92, medium: 122, large: 160 };
@@ -162,6 +162,20 @@ function settings(back = home) {
     store.data.best = {}; store.data.days = {}; store.data.passed = {}; store.save(); resetArmed = false; resetBtn.textContent = 'Erased';
   } }, 'Reset progress');
 
+  // Smart note recognition (ai.js). It is started here as well as when listening begins, so that its state can be shown.
+  const aiStatus = h('small', { class: 'aistatus' }, '');
+  let aiShown = false;
+  const aiPaint = () => {
+    aiStatus.textContent = Ai.statusText();
+    if (aiStatus.isConnected) aiShown = true;
+    // Keeps the words up to date while the model starts, until the page is left.
+    if (Ai.enabled() && Ai.state === 'loading' && (aiStatus.isConnected || !aiShown)) setTimeout(aiPaint, 700);
+  };
+  const aiRow = toggle('ai', 'Smart note recognition', 'An AI model hears the notes. It copes far better with chords, quick playing and the sustain pedal than the standard listening, but each note shows up a fraction of a second later. Turn off to use the standard listening.');
+  aiRow.lastChild.addEventListener('click', () => { if (Ai.enabled()) Ai.load(); aiPaint(); });
+  if (Ai.enabled()) Ai.load();
+  aiPaint();
+
   const about = h('small', { class: 'about' }, rules().about);
   const strictRow = choose('strict', 'How strict', 'Applies to note lengths, rushing, skipping and pass marks.', Object.entries(RULES).map(([k, r]) => [k, r.label]));
   strictRow.addEventListener('click', () => { about.textContent = rules().about; });
@@ -173,6 +187,7 @@ function settings(back = home) {
       h('small', {}, 'The white line is the quietest sound that counts. Your playing should pass it; a quiet room should not.'),
       info,
       window.AndroidAudio ? toggle('rawMic', 'Raw microphone', 'Reads the tablet microphone without automatic volume or noise removal, which blurs soft notes and chords. Turn off if listening stops working.') : null,
+      aiRow, aiStatus,
       choose('quick', 'Response', 'Fast names notes sooner. Careful waits a little longer to be surer.', [[true, 'Fast'], [false, 'Careful']]),
       toggle('octave', 'Accept the right note in any octave', 'The microphone can hear a note an octave out. Turn off to be strict.'),
       toggle('autoTune', 'Follow my piano’s tuning', 'Many pianos sit a little flat or sharp, which makes notes sound like their neighbours. With this on, the app finds out by itself and adjusts as you play.'),

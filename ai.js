@@ -1,0 +1,248 @@
+'use strict';
+// Note recognition by an AI model: Spotify's Basic Pitch (Apache 2.0), run with TensorFlow.js in a frame (ai.html). It was
+// trained on recordings of real instruments and hears chords, fast notes and the sustain pedal far better than the hand-made
+// listening in listen.js and poly.js. The music still helps: notes the screen is waiting for need less proof than others,
+// and a sound that is only an overtone of a note being played is ignored.
+//
+// The model looks at the last 2 seconds at once and needs a moment of sound after a key is struck to be sure of it (tests: 0.07 s
+// is enough, 0.04 s is not), so a note is reported about 0.1 s late plus the time the model takes. The time given with each
+// note is when the key was struck.
+const AI_RATE = 22050, AI_SAMPLES = 43844, AI_HOP = 256, AI_FRAMES = 172, AI_KEYS = 88, AI_LOW = 21;
+// How sure the model must be (its chance of a new note, 0 to 1) before a note is reported. All chosen from tests in which the
+// notes really played were known (tools\song-test.js, section 6 of the build document), not from theory.
+//   margin: seconds of sound after a strike that are looked at before it is judged (the delay of every note)
+//   exp: for a note the screen is waiting for; other: for any other note (at microphone sensitivity 6)
+//   again: for a key that still sounds being struck again (a note ringing in the pedal is easily taken for a new strike)
+//   sus: how strongly the key must keep sounding after its strike (a smear onto a neighbour of a played note does not)
+//   flatExtra: more sound is looked at when the piano is more than 15 cents from standard pitch, whose notes are less certain
+const AI_TUNE = { margin: .09, flatExtra: .05, exp: .35, other: .55, again: .7, sus: .3 };
+const AI_SLOW = 700;                          // if the model takes longer than this (ms) per look, it is not used
+const AI_RUMBLE = 36;                        // notes below this (C2) need more proof unless the screen expects them
+const AI_OVERTONE = [12, 19, 24, 28, 31, 34, 36]; // semitones above a note where its overtones are (octave, twelfth, ...)
+const aiClamp = (x, a, b) => Math.max(a, Math.min(b, x));
+
+const Ai = {
+  state: 'idle',  // idle, loading, ready, failed
+  note: '',       // why it is not ready, in plain words
+  backend: '', loadMs: 0, times: [],
+  frame: null, loading: null, waiting: new Map(), nextId: 1,
+  enabled: () => store.data.opts.ai !== false,
+  // Starts the model (once). Resolves true when it is ready.
+  load() {
+    if (this.loading) return this.loading;
+    this.state = 'loading'; this.note = 'The note model is loading.';
+    this.loading = new Promise(resolve => {
+      const f = document.createElement('iframe');
+      f.src = 'ai.html'; f.setAttribute('aria-hidden', 'true');
+      f.style.cssText = 'position:fixed;width:1px;height:1px;left:-9px;top:-9px;border:0;visibility:hidden';
+      const fail = msg => { this.state = 'failed'; this.note = msg; resolve(false); };
+      const timer = setTimeout(() => { if (this.state === 'loading') fail('The note model took too long to start.'); }, 45000);
+      window.addEventListener('message', e => {
+        if (e.source !== f.contentWindow) return;
+        const d = e.data || {};
+        if (d.type === 'ready') {
+          clearTimeout(timer); this.backend = d.backend; this.loadMs = d.ms;
+          // Without the graphics chip it is far too slow to follow playing.
+          if (d.backend !== 'webgl') fail('This tablet cannot run the note model quickly enough, so the standard listening is used.');
+          else { this.state = 'ready'; this.note = ''; resolve(true); }
+        } else if (d.type === 'error' && !d.id) { clearTimeout(timer); fail('The note model could not start: ' + d.message); }
+        else if (d.id && this.waiting.has(d.id)) {
+          const w = this.waiting.get(d.id); this.waiting.delete(d.id);
+          if (d.type === 'done') {
+            this.times.push(d.ms); if (this.times.length > 30) this.times.shift(); w.res(d);
+            // Too slow to keep up with playing: the standard listening takes over again.
+            if (this.times.length >= 8 && this.speed() > AI_SLOW && this.state === 'ready') { this.state = 'failed'; this.note = 'The note model is too slow on this tablet to follow playing, so the standard listening is used.'; }
+          } else w.rej(new Error(d.message));
+        }
+      });
+      this.frame = f; document.body.appendChild(f);
+    });
+    return this.loading;
+  },
+  // The state in plain words, for the settings page.
+  statusText() {
+    if (!this.enabled()) return 'Off. The standard listening is used.';
+    if (this.state === 'ready') { const s = this.speed(); return s ? `On. The model takes about ${s} ms for each look at the sound.` : 'On and ready.'; }
+    if (this.state === 'loading') return 'Starting up…';
+    if (this.state === 'failed') return this.note;
+    return 'It starts when you begin listening.';
+  },
+  // Median time of the last runs, in milliseconds.
+  speed() { const s = this.times.slice().sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; },
+  run(buf) {
+    return new Promise((res, rej) => {
+      const id = this.nextId++, timer = setTimeout(() => { this.waiting.delete(id); rej(new Error('The note model did not answer.')); }, 4000);
+      this.waiting.set(id, { res: d => { clearTimeout(timer); res(d); }, rej: e => { clearTimeout(timer); rej(e); } });
+      this.frame.contentWindow.postMessage({ type: 'run', id, buf }, '*', [buf.buffer]);
+    });
+  },
+  // listen: the Listen object (the notes the screen waits for come from it). emit(midi, seconds) and lift(midi, seconds, cut, sure)
+  // are called as notes begin and end. opt.runner replaces the model (tests); opt.ready says when it can be used.
+  session(listen, rate, emit, lift, opt = {}) { return new AiSession(listen, rate, emit, lift, opt); },
+};
+
+class AiSession {
+  constructor(listen, rate, emit, lift, opt = {}) {
+    Object.assign(this, { listen, rate, emit, lift });
+    this.runner = opt.runner || (b => Ai.run(b));
+    this.isReady = opt.ready || (() => Ai.state === 'ready' && Ai.enabled());
+    this.ring = new Float32Array(Math.ceil(rate * 4)); this.w = 0; this.lastT = null;
+    this.busy = false; this.stopped = false; this.margin = AI_TUNE.margin;
+    this.activeAt = -9; this.doneTo = -9;
+    this.sounding = new Map(); this.lastOn = new Map(); this.recent = []; this.sets = []; this.setKey = '';
+    this.runs = 0;
+  }
+  // True when notes are coming from the model, so that the standard listening can keep quiet.
+  live() { return !this.stopped && this.isReady(); }
+  put(src, from, to) {
+    const r = this.ring, L = r.length;
+    for (let i = from; i < to; i++) { r[this.w] = src ? src[i] : 0; if (++this.w === L) this.w = 0; }
+  }
+  latest(count) {
+    const out = new Float32Array(count), r = this.ring, L = r.length;
+    let i = (this.w - Math.min(count, L) + L) % L;
+    for (let k = count - Math.min(count, L); k < count; k++) { out[k] = r[i]; if (++i === L) i = 0; }
+    return out;
+  }
+  // The expected and ringing notes, over the time from a little before `t` until now (the screen moves on as notes are heard).
+  setsFor(t) {
+    const exp = new Set(), first = new Set(), ring = new Set();
+    for (let i = 0; i < this.sets.length; i++) {
+      const end = i + 1 < this.sets.length ? this.sets[i + 1].t : Infinity;
+      if (end < t - .3) continue;
+      this.sets[i].exp.forEach(m => exp.add(m)); this.sets[i].first.forEach(m => first.add(m)); this.sets[i].ring.forEach(m => ring.add(m));
+    }
+    return { exp, first, ring };
+  }
+  // buf: the newest samples (about 4096) at time t; rms and gate come from the standard listening; tuning is how far the piano
+  // sits from standard pitch, in cents. Returns a promise while the model is running, else null.
+  // fresh: when the reader hands over exactly the sound that arrived since the last call (the tablet's own microphone reader does),
+  // those samples are used as they are and counted to give their times; otherwise the newest samples in buf are taken
+  // for the time that has passed.
+  step(buf, t, rms, gate, tuning = 0, fresh = null) {
+    if (this.stopped) return null;
+    if (fresh) {
+      this.put(fresh, 0, fresh.length); this.total = (this.total || 0) + fresh.length;
+      let off = t - this.total / this.rate; // when the first sample was heard, if this one has just arrived
+      if (this.anchor === undefined) this.anchor = off;
+      else if (off - this.anchor > .3) { // sound was lost (the page fell behind): leave a gap of silence
+        const lost = Math.round((off - this.anchor) * this.rate);
+        this.put(null, 0, Math.min(lost, this.ring.length)); this.total += lost; this.anchor = t - this.total / this.rate;
+      } else this.anchor = Math.min(this.anchor + 2e-5, off); // sound is delivered in bursts: the earliest arrival shows the true time
+      t = this.anchor + this.total / this.rate; this.lastT = t;
+    } else {
+      if (this.lastT === null) this.lastT = t - buf.length / this.rate;
+      const gap = Math.round((t - this.lastT) * this.rate), n = Math.min(buf.length, Math.max(0, gap));
+      if (gap > n) this.put(null, 0, Math.min(gap - n, this.ring.length));
+      this.put(buf, buf.length - n, buf.length);
+      this.lastT = t;
+    }
+    if (rms > gate * .5) this.activeAt = t;
+    const L = this.listen, key = L.expect.join() + '|' + L.first.join() + '|' + L.ringing.join();
+    if (key !== this.setKey) {
+      this.setKey = key;
+      this.sets.push({ t, exp: new Set([...L.expect, ...L.first]), first: new Set(L.first), ring: new Set(L.ringing) });
+      while (this.sets.length > 1 && t - this.sets[1].t > 2.5) this.sets.shift();
+    }
+    // Quiet for a while: whatever was still sounding has ended.
+    if (this.sounding.size && t - this.activeAt > 1.2) for (const m of [...this.sounding.keys()]) this.endNote(m, this.activeAt, false);
+    if (this.busy || this.hold || !this.live()) return null;
+    this.margin = AI_TUNE.margin + (Math.abs(tuning) > 15 ? AI_TUNE.flatExtra : 0);
+    // Look again while there is sound that has not been looked at, and a little after it (for notes ending).
+    if (t - this.margin > this.doneTo + .016 && this.doneTo < this.activeAt + .35) return this.start(t, tuning);
+    return null;
+  }
+  async start(t, tuning) {
+    this.busy = true;
+    try {
+      // A piano that is flat or sharp is played to the model sped up or slowed down by the same amount, so that its notes fall
+      // where the model expects them.
+      const comp = Math.pow(2, -aiClamp(tuning, -60, 60) / 1200), step = this.rate / AI_RATE * comp, span = Math.ceil(AI_SAMPLES * step);
+      const src = this.latest(span), cum = new Float64Array(span + 1);
+      for (let i = 0; i < span; i++) cum[i + 1] = cum[i] + src[i];
+      const at = x => { const k = Math.floor(x); return k >= span ? cum[span] : cum[k] + (x - k) * src[k]; };
+      const out = new Float32Array(AI_SAMPLES);
+      for (let i = 0; i < AI_SAMPLES; i++) out[i] = (at((i + 1) * step) - at(i * step)) / step; // the average over each output sample
+      const res = await this.runner(out);
+      this.runs++;
+      if (!this.stopped) this.process(res, { startT: t - span / this.rate, dt: AI_HOP * step / this.rate, t });
+    } catch (e) {
+      this.failed = (this.failed || 0) + 1;
+    } finally { this.busy = false; }
+  }
+  endNote(m, t, cut) {
+    if (!this.sounding.delete(m)) return;
+    this.lift(m, t, cut, true);
+  }
+  // What the model found in the frames that are far enough behind the newest sound to be sure of.
+  process(res, w) {
+    const on = res.on, fr = res.fr, sens = this.listen.config.sens || 6, limit = w.t - this.margin;
+    const tExp = aiClamp(AI_TUNE.exp - (sens - 6) * .02, .15, .45), tOther = aiClamp(AI_TUNE.other - (sens - 6) * .03, .35, .75);
+    const found = [];
+    for (let j = 1; j < AI_FRAMES - 1; j++) {
+      const tj = w.startT + j * w.dt;
+      if (tj <= this.doneTo || tj > limit) continue;
+      const base = j * AI_KEYS;
+      for (let k = 0; k < AI_KEYS; k++) {
+        const o = on[base + k];
+        if (o < .15 || o < on[base - AI_KEYS + k] || o <= on[base + AI_KEYS + k]) continue;
+        // How strongly the key keeps sounding in the next few frames: a real strike goes on sounding, a smear from its neighbours does not.
+        let sus = 0, cnt = 0;
+        for (let q = j + 1; q <= j + 4 && q < AI_FRAMES; q++) { sus += fr[q * AI_KEYS + k]; cnt++; }
+        found.push({ m: k + AI_LOW, o, t: tj, sus: cnt ? sus / cnt : 0 });
+      }
+    }
+    found.sort((a, b) => a.t - b.t);
+    for (const c of found) {
+      const { m, o, t } = c, s = this.setsFor(t);
+      this.recent = this.recent.filter(r => t - r.t < 3);
+      // A key that does not go on sounding was not struck: the model smears a little onto the neighbours of a note that is
+      // being played, and the next note the screen waits for would otherwise be marked as played too early.
+      if (c.sus < AI_TUNE.sus) continue;
+      let accept;
+      if (s.exp.has(m)) accept = o >= tExp;
+      else {
+        // An overtone of a note that is expected, ringing or just played is not a new note.
+        const own = [...s.exp, ...s.ring, ...this.recent.map(r => r.m), ...this.sounding.keys()];
+        if (own.some(p => AI_OVERTONE.includes(m - p))) accept = o >= .9;
+        // Far from everything being played (a hum, a knock) needs more proof than a note near the music.
+        else if (s.exp.size && !own.some(p => Math.abs(m - p) <= 14)) accept = o >= .85;
+        else if (m < AI_RUMBLE) accept = o >= .85; // the lowest keys are rarely played, and are where mains hum and rumble show up
+        else accept = o >= tOther;
+      }
+      if (!accept) continue;
+      const prev = this.lastOn.get(m);
+      if (prev !== undefined && t - prev < .09) continue;
+      // The same key again while it still sounds, or soon after it seemed to end (a note's strength dips and returns), needs a
+      // clear new strike. A note that rings on in the pedal is easily taken for a new strike: in tests the model was right about
+      // such a strike far less than half the time below this, even for the note the screen was waiting for.
+      const again = this.sounding.has(m);
+      if (again) {
+        if (o < AI_TUNE.again || (prev !== undefined && t - prev < .12)) continue;
+        if (this.sounding.has(m)) this.endNote(m, t, true);
+      }
+      this.lastOn.set(m, t); this.recent.push({ m, t });
+      this.sounding.set(m, { at: t, low: 0, lowAt: 0 });
+      if (this.debug) this.debug.push( // tests only: what was reported, and on what evidence
+{ m, t: +t.toFixed(3), o: +o.toFixed(2), sus: +c.sus.toFixed(2), exp: s.exp.has(m), first: s.first.has(m), again });
+      this.emit(m, t);
+    }
+    // A note has ended when the model no longer finds it sounding for about 35 ms.
+    for (const [m, s] of [...this.sounding]) {
+      const k = m - AI_LOW;
+      let low = s.low;
+      for (let j = 0; j < AI_FRAMES; j++) {
+        const tj = w.startT + j * w.dt;
+        if (tj <= this.doneTo || tj > limit || tj < s.at + .06) continue;
+        if (fr[j * AI_KEYS + k] < .3) { if (!low) s.lowAt = tj; low++; } else low = 0;
+        if (low >= 3) { this.endNote(m, s.lowAt, false); break; }
+      }
+      s.low = low;
+    }
+    this.doneTo = Math.max(this.doneTo, limit);
+  }
+  stop() {
+    for (const m of [...this.sounding.keys()]) this.endNote(m, this.lastT === null ? 0 : this.lastT, false);
+    this.stopped = true;
+  }
+}

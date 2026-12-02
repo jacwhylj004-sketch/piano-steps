@@ -200,6 +200,7 @@ class NoteTracker {
 
 NoteTracker.ignoreSteady = true; // a steady tone that began with no key strike is not a note (tests switch it off to compare)
 
+const NO_SOUND = new Float32Array(0);
 const Listen = {
   removeTones: true, // steady tones found in the room are taken out of the sound (the single-note listener; tests switch it off)
   onNote: null,   // (midi, seconds, source)
@@ -246,8 +247,12 @@ const Listen = {
         rate: A.rate(),
         read: buf => {
           const text = A.read();
+          this.fresh = NO_SOUND; // the sound that arrived since the last read, for the AI note model (it needs all of it, in order)
           if (text) {
             const bytes = Uint8Array.from(atob(text), c => c.charCodeAt(0)), pcm = new Int16Array(bytes.buffer, 0, bytes.length >> 1);
+            const all = new Float32Array(pcm.length);
+            for (let i = 0; i < pcm.length; i++) all[i] = pcm[i] / 32768;
+            this.fresh = all;
             const n = Math.min(pcm.length, ring.length);
             ring.copyWithin(0, n);
             for (let i = 0; i < n; i++) ring[ring.length - n + i] = pcm[pcm.length - n + i] / 32768;
@@ -283,12 +288,22 @@ const Listen = {
       read = buf => this.analyser.getFloatTimeDomainData(buf);
     }
     this.rate = rate;
-    if (window.Learn) Learn.apply(rate); // the notes the player recorded with "Learn my piano"
+    if (typeof Learn !== 'undefined') Learn.apply(rate); // the notes the player recorded with "Learn my piano" (a top-level const is not on window)
     const buf = new Float32Array(4096);
-    const pipe = this.makePipe(rate, (m, t) => { if (!this.usingMidi()) this.emit(m, t, 'mic'); },
-      (m, t, cut, sure) => { if (!this.usingMidi()) this.lift(m, t, cut, 'mic', sure); });
+    // The AI note model (ai.js) hears far better than the standard listening below. Until it has started, and if it cannot
+    // run, the standard listening reports the notes; the standard listening still sets the volume and the loudness limits.
+    const ai = typeof Ai !== 'undefined' ? Ai.session(this, rate, (m, t) => { if (!this.usingMidi()) this.emit(m, t, 'mic'); },
+      (m, t, cut, sure) => { if (!this.usingMidi()) this.lift(m, t, cut, 'mic', sure); }) : null;
+    this.ai = ai;
+    if (ai && Ai.enabled()) Ai.load();
+    const pipe = this.makePipe(rate, (m, t) => { if (!this.usingMidi() && !(ai && ai.live())) this.emit(m, t, 'mic'); },
+      (m, t, cut, sure) => { if (!this.usingMidi() && !(ai && ai.live())) this.lift(m, t, cut, 'mic', sure); });
     this.pipe = pipe;
-    this.timer = setInterval(() => { read(buf); pipe.step(buf, this.now()); }, 16);
+    this.timer = setInterval(() => {
+      this.fresh = null; read(buf); const t = this.now();
+      pipe.step(buf, t);
+      if (ai && !this.onFrame) ai.step(buf, t, pipe.rms, (this.poly ? pipe.chords : pipe.tracker).gate, effectiveTuning(this.config), this.native ? this.fresh : null);
+    }, 16);
   },
   // Everything that happens to one new slice of sound. "buf" holds the newest 4096 samples and "t" is the time in seconds.
   // The timer above calls it, and so do the tests, which feed it synthesised piano sound.
@@ -394,6 +409,7 @@ const Listen = {
     // The volume lift this microphone needed is kept, so that the next time starts there.
     if (this.pipe && this.pipe.raw) { this.config.gain0 = +this.pipe.want.toFixed(2); if (this.onGain) this.onGain(this.config.gain0); }
     this.pipe = null;
+    if (this.ai) { this.ai.stop(); this.ai = null; }
     if (this.native) { try { window.AndroidAudio.stop(); } catch (e) { /* already stopped */ } this.native = null; }
     if (this.source) this.source.disconnect();
     if (this.stream) this.stream.getTracks().forEach(t => t.stop());

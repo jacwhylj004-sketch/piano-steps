@@ -371,7 +371,7 @@ function falling(piece, startHands, startBar) {
 
   function heard(m, t, source) {
     // Ignore the app's own demonstration notes coming back through the microphone.
-    if (source === 'mic' && Listen.now() < deafUntil) return;
+    if (source === 'mic' && Math.min(t, Listen.now()) < deafUntil) return; // t is when the key was struck, which may be earlier than now
     // The microphone sometimes picks the octave above or below, so the right note name can count.
     const same = n => n.midi === m || (source === 'mic' && opts.octave && (n.midi - m) % 12 === 0);
     hearing.textContent = 'Heard ' + sayName(m);

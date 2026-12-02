@@ -1,9 +1,24 @@
 {
-    "build":  10,
-    "name":  "1.5.4",
+    "build":  11,
+    "name":  "1.6",
     "shell":  2,
-    "notes":  "Steadier listening: it follows your piano\u0027s tuning and the microphone volume by itself, hears soft notes played over a ringing chord, counts chord notes that were already ringing, ignores steady humming sounds, and the microphone check now says what it hears and what to fix.",
+    "notes":  "Smart note recognition: a trained note-finding model now hears what you play, so it copes much better with quick playing, chords, the left hand and the sustain pedal, and stops reporting notes you did not play. There is a switch in Settings, Microphone. The first update is bigger (about 2.6 MB).",
     "files":  [
+                  {
+                      "path":  "ai-frame.js",
+                      "sha256":  "939f981f1a70c2e8faa54e7d1b2e3652c95bd198ec58a432467ab51c9b53003b",
+                      "size":  1801
+                  },
+                  {
+                      "path":  "ai.html",
+                      "sha256":  "22adde459cd20427b1016615e90dfbc4ab3feb224fe5d9d41843d2c1ca735563",
+                      "size":  421
+                  },
+                  {
+                      "path":  "ai.js",
+                      "sha256":  "f2a2887454b39aa5609802f401dda4fc7bc8301219d6654caa0fe26f6862505c",
+                      "size":  15489
+                  },
                   {
                       "path":  "app.js",
                       "sha256":  "0f7f46c2afdb9431efa79d598fdf4b78df2bc28218b55b408284587be2d64b26",
@@ -21,13 +36,13 @@
                   },
                   {
                       "path":  "falling.js",
-                      "sha256":  "9998cb77c10557ae1c45501e66fca1fa3119c58b18017748c75c161cd692e769",
-                      "size":  24931
+                      "sha256":  "1b7168467bc57ebaabe2efbe2390a7ce788316fb0098f9128debfc1627ea5177",
+                      "size":  25007
                   },
                   {
                       "path":  "index.html",
-                      "sha256":  "d174385d64702cda785117b397cc28984300c6c639aca5fb60f1bc4724a4f257",
-                      "size":  1003
+                      "sha256":  "ddc531984c106870423704692fe53f2705fe41ba3bac9cba0550a2ccf8debeba",
+                      "size":  1033
                   },
                   {
                       "path":  "learn.js",
@@ -36,8 +51,8 @@
                   },
                   {
                       "path":  "listen.js",
-                      "sha256":  "b1fd8b063d69b2e4fa33dc2935e2829979432ff53a93feef1b93d6a808b2b65a",
-                      "size":  27348
+                      "sha256":  "7a5ee9d33ab4cc358c06a3ccb74de722e86c11d404b5316635b812813695cb0c",
+                      "size":  28574
                   },
                   {
                       "path":  "mine.js",
@@ -56,8 +71,8 @@
                   },
                   {
                       "path":  "settings.js",
-                      "sha256":  "be6676f8092f2f72f0110186aca10d77d548728d988042be1524ae2af60bdb43",
-                      "size":  13889
+                      "sha256":  "de07e22adc9c73cebcecb73c433d493c769835c8d7efda33a7cb71c2de2b3718",
+                      "size":  14860
                   },
                   {
                       "path":  "sheet.js",
@@ -71,13 +86,33 @@
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "4e6aefca7e54bba76abf9116b0734537e8996795e289e152f107377196707a60",
-                      "size":  362
+                      "sha256":  "9ed7cf4199390a7ad4a8fa98f16fcd7018c2cc2a92a0b975902b5958e7ae09a9",
+                      "size":  376
                   },
                   {
                       "path":  "waterfall.js",
                       "sha256":  "307080b8c945f6a6fb89404ff13b151ba4e703212e4cc304ca0103a296cff6f9",
                       "size":  4505
+                  },
+                  {
+                      "path":  "vendor/basic-pitch-LICENSE.txt",
+                      "sha256":  "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+                      "size":  11357
+                  },
+                  {
+                      "path":  "vendor/pitch-model.json",
+                      "sha256":  "f37b2eec6b1faaf4aaa58a5c9bb15eb0034137e2a9a949c91652af02591f4def",
+                      "size":  174534
+                  },
+                  {
+                      "path":  "vendor/pitch-weights.bin",
+                      "sha256":  "b142a95737a52e1e412d5f92e73d8bb80dfe8d04941acc0702f11f4524fb377c",
+                      "size":  742392
+                  },
+                  {
+                      "path":  "vendor/tf.min.js",
+                      "sha256":  "300dfae273d20b4046f46a06d735688f03675a807561e9bcb5f664eb2f3d2831",
+                      "size":  1469843
                   }
               ]
 }
