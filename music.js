@@ -153,30 +153,48 @@ const Sound = {
     if (this.ctx.state === 'suspended') this.ctx.resume();
     return this.ctx;
   },
-  note(midi, dur = .6, when = 0) {
+  // dur: seconds the key is held. ring: seconds more that the note keeps sounding because the sustain pedal holds the damper up
+  // (0 = no pedal). Like a piano string, the note fades by itself, fast at first and then slowly (faster for high notes); the damper
+  // stops it when the key, or the pedal, is let go.
+  note(midi, dur = .6, when = 0, ring = 0) {
     const c = this.get(), t = c.currentTime + when, f = 440 * Math.pow(2, (midi - 69) / 12);
-    const env = c.createGain();
-    env.gain.setValueAtTime(0, t);
-    env.gain.linearRampToValueAtTime(.5, t + .008);
-    env.gain.exponentialRampToValueAtTime(.16, t + Math.min(.35, dur));
-    env.gain.setTargetAtTime(0, t + dur, .09);
-    env.connect(this.out);
+    const off = dur + Math.min(ring, 14);
+    const slow = Math.min(14, Math.max(2.2, 11 * Math.pow(2, -(midi - 48) / 14))); // seconds for the slow fade to lose 48 dB
+    const fade = c.createGain();
+    fade.gain.setValueAtTime(0, t);
+    fade.gain.linearRampToValueAtTime(.5, t + .008);
+    fade.gain.exponentialRampToValueAtTime(.17, t + .35);
+    fade.gain.exponentialRampToValueAtTime(.17 / 250, t + .35 + slow);
+    const damper = c.createGain();
+    damper.gain.setValueAtTime(1, t);
+    damper.gain.setTargetAtTime(0, t + off, ring > 0 ? .14 : .09);
+    fade.connect(damper); damper.connect(this.out);
     [[1, 1], [2, .35], [3, .16], [4, .07], [5, .03]].forEach(([k, a]) => {
       const o = c.createOscillator(), g = c.createGain();
       o.frequency.value = f * k; g.gain.value = a;
-      o.connect(g); g.connect(env); o.start(t); o.stop(t + dur + .6);
+      o.connect(g); g.connect(fade); o.start(t); o.stop(t + off + 1);
       this.live.add(o); o.onended = () => this.live.delete(o);
     });
   },
-  // Plays a list of {midi, beat, dur}; onStep is called as each note starts.
-  sequence(notes, bpm, onStep, onEnd) {
+  // How many seconds a note whose key is let go at `beat` keeps sounding because the pedal is down: until the pedal is next lifted.
+  // pedal: a list of {beat, down} in order; spb: seconds in a beat.
+  ringFor(pedal, beat, spb) {
+    if (!pedal || !pedal.length) return 0;
+    let down = false, i = 0;
+    for (; i < pedal.length && pedal[i].beat <= beat + 1e-6; i++) down = pedal[i].down;
+    if (!down) return 0;
+    for (; i < pedal.length; i++) if (!pedal[i].down) return (pedal[i].beat - beat) * spb;
+    return 14;
+  },
+  // Plays a list of {midi, beat, dur}; onStep is called as each note starts. pedal: the piece's sustain pedal, if it has one.
+  sequence(notes, bpm, onStep, onEnd, pedal) {
     this.stop();
     if (!notes.length) return;
     const spb = 60 / bpm, first = notes[0].beat;
     let end = 0;
     for (const n of notes) {
-      const at = (n.beat - first) * spb + .1;
-      this.note(n.midi, Math.max(.15, n.dur * spb * .92), at);
+      const at = (n.beat - first) * spb + .1, held = Math.max(.15, n.dur * spb * .92);
+      this.note(n.midi, held, at, this.ringFor(pedal, n.beat + held / spb, spb));
       if (onStep) this.timers.push(setTimeout(() => onStep(n), at * 1000));
       end = Math.max(end, at + n.dur * spb);
     }

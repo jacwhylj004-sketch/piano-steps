@@ -41,10 +41,31 @@
     fig1, fig2, fig1, fig2, REST, REST, REST, REST];                                   // 81-88
 
   const rangeOf = (from, to, hand) => { const out = []; for (let n = from; n <= to; n++) out.push((hand === 'R' ? RH : LH)[n]); return out; };
+
+  // The sustain pedal, which the sheet does not show (the sheet this song was entered from has no pedal marks). It is the usual way to
+  // pedal a slow waltz like this one: pressed just after the new bass note of a bar is struck and lifted as the next bass note is
+  // struck, so the notes of a bar ring together but never run into the next bar's. The pedal stays down through the long held chords
+  // (bars 37-38 and 39-40, and 85-86 and 87-88, six beats each) and through bar 36, whose chord is the same as bar 35's. The
+  // playback uses it; it is a list of {beat, down} in the piece's own beats.
+  const KEEP_DOWN = new Set([36, 38, 40, 86, 88]), PEDAL_LAG = .1;
+  const pedalFor = (bars, leftBars) => {
+    const nums = bars.flatMap(([a, b]) => { const out = []; for (let n = a; n <= b; n++) out.push(n); return out; });
+    const events = [];
+    let down = false;
+    nums.forEach((num, i) => {
+      if (i > 0 && KEEP_DOWN.has(num)) return;
+      if (down) events.push({ beat: leftBars[i].start, down: false });
+      events.push({ beat: leftBars[i].start + PEDAL_LAG, down: true });
+      down = true;
+    });
+    // At the end of the song the last chord is left to die away; anywhere else the pedal comes up with the last bar.
+    if (nums[nums.length - 1] !== 88) { const last = leftBars[leftBars.length - 1]; events.push({ beat: last.start + last.length, down: false }); }
+    return events;
+  };
   const make = (id, title, by, bars, extra) => {
     const R = bars.flatMap(([a, b]) => rangeOf(a, b, 'R')).join(' | '), L = bars.flatMap(([a, b]) => rangeOf(a, b, 'L')).join(' | ');
-    return { id, mine: true, level: 3, title, by, bpm: 120, time: [3, 4], R, L, ...extra,
-      parts: { R: parsePart(R, 'R'), L: parsePart(L, 'L') } };
+    const parts = { R: parsePart(R, 'R'), L: parsePart(L, 'L') };
+    return { id, mine: true, level: 3, title, by, bpm: 120, time: [3, 4], R, L, ...extra, parts, pedal: pedalFor(bars, parts.L) };
   };
 
   const SONG = 'Je te laisserai des mots';

@@ -223,7 +223,7 @@ function practice(piece, startHands, arrived) {
       kb.clear(); kb.mark(n.midi, 'want', n.finger);
       const g = sheet.notes.get(n.id); paintNote(g, '#3566e8'); scrollTo(g);
       setTimeout(() => { if (g && g.isConnected && g.getAttribute('fill') === '#3566e8') repaint(); }, n.dur * 60000 / (piece.bpm * speed) * .9);
-    }, () => { kb.clear(); repaint(); if (after) after(); });
+    }, () => { kb.clear(); repaint(); if (after) after(); }, piece.pedal);
   }
   function stopSound() { Sound.stop(); if (player) { player.pause(); player = null; } }
 

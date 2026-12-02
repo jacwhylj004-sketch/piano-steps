@@ -1,8 +1,8 @@
 {
-    "build":  11,
-    "name":  "1.6",
+    "build":  12,
+    "name":  "1.7",
     "shell":  2,
-    "notes":  "Smart note recognition: a trained note-finding model now hears what you play, so it copes much better with quick playing, chords, the left hand and the sustain pedal, and stops reporting notes you did not play. There is a switch in Settings, Microphone. The first update is bigger (about 2.6 MB).",
+    "notes":  "The song now uses the sustain pedal and sounds fuller. Smoother, sharper falling notes made for a 90 Hz screen, with a screen speed readout in Settings.",
     "files":  [
                   {
                       "path":  "ai-frame.js",
@@ -21,8 +21,8 @@
                   },
                   {
                       "path":  "app.js",
-                      "sha256":  "0f7f46c2afdb9431efa79d598fdf4b78df2bc28218b55b408284587be2d64b26",
-                      "size":  23002
+                      "sha256":  "ace5219c4ff52d2264c5897dea5279c04623752784d0ccf618bd6e47e0ac6dba",
+                      "size":  23015
                   },
                   {
                       "path":  "compare.js",
@@ -36,8 +36,8 @@
                   },
                   {
                       "path":  "falling.js",
-                      "sha256":  "1b7168467bc57ebaabe2efbe2390a7ce788316fb0098f9128debfc1627ea5177",
-                      "size":  25007
+                      "sha256":  "d9995bada7e90c780b8c2ae2dad9541ace04573961243952d51abea81fb384fa",
+                      "size":  27794
                   },
                   {
                       "path":  "index.html",
@@ -56,13 +56,13 @@
                   },
                   {
                       "path":  "mine.js",
-                      "sha256":  "57c88e1d88d152332075f4f875ad252afe8884aeb5c728a7d11522369c59fc00",
-                      "size":  6393
+                      "sha256":  "1941ae5a4648f67dafd07b465c4b8f78f81a300a120822e4147e571d02823e20",
+                      "size":  7852
                   },
                   {
                       "path":  "music.js",
-                      "sha256":  "d2b2721f288e7aaa4a83cfdb67efd05dc9a01582d1445beb96c465c55f41d07d",
-                      "size":  12968
+                      "sha256":  "bd0f7db1fda4a36bf2fb8a06f696c1153478f42a09ee024d96f14204416cfd31",
+                      "size":  14284
                   },
                   {
                       "path":  "poly.js",
@@ -71,8 +71,8 @@
                   },
                   {
                       "path":  "settings.js",
-                      "sha256":  "de07e22adc9c73cebcecb73c433d493c769835c8d7efda33a7cb71c2de2b3718",
-                      "size":  14860
+                      "sha256":  "c3e274f79536ae39f669a3e6906c21053df835bfd5b0cf2b07cb47969741b3bf",
+                      "size":  15600
                   },
                   {
                       "path":  "sheet.js",
@@ -81,18 +81,18 @@
                   },
                   {
                       "path":  "style.css",
-                      "sha256":  "a242f8859f1e94659ea592336677d5b355d47a8786d908c95182d6f03e5d4a60",
-                      "size":  10096
+                      "sha256":  "63a7d58b133b54fba57d69330846678b36e1676316dd5fd05b761ad79aa1d26f",
+                      "size":  10942
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "9ed7cf4199390a7ad4a8fa98f16fcd7018c2cc2a92a0b975902b5958e7ae09a9",
-                      "size":  376
+                      "sha256":  "0c326c998da775893b587a26f590ff1170f0d1a9f44a720fcde324aa07cdf8ff",
+                      "size":  232
                   },
                   {
                       "path":  "waterfall.js",
-                      "sha256":  "307080b8c945f6a6fb89404ff13b151ba4e703212e4cc304ca0103a296cff6f9",
-                      "size":  4505
+                      "sha256":  "f21de119d4deff1454db5d42487baf14570e265bb2d81fc6ef4a7eeea1b1c180",
+                      "size":  8894
                   },
                   {
                       "path":  "vendor/basic-pitch-LICENSE.txt",

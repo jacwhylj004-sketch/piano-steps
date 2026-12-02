@@ -1,6 +1,6 @@
 {
-    "build":  11,
-    "name":  "1.6",
+    "build":  12,
+    "name":  "1.7",
     "shell":  2,
-    "notes":  "Smart note recognition: a trained note-finding model now hears what you play, so it copes much better with quick playing, chords, the left hand and the sustain pedal, and stops reporting notes you did not play. There is a switch in Settings, Microphone. The first update is bigger (about 2.6 MB)."
+    "notes":  "The song now uses the sustain pedal and sounds fuller. Smoother, sharper falling notes made for a 90 Hz screen, with a screen speed readout in Settings."
 }

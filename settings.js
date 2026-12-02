@@ -4,7 +4,7 @@ const DEFAULTS = {
   sens: 6, quick: true, octave: true, tuning: 0, strict: 'normal',
   helpAfter: 8, helpSound: false,
   strip: true, kbSize: 'small', kbKeys: '4', labels: true, ahead: 4.5,
-  names: true, fingers: true, rhythm: true, goal: 3, rawMic: true, ai: true,
+  names: true, fingers: true, rhythm: true, goal: 3, rawMic: true, ai: true, fps: false,
   autoTune: true, autoTuning: null, micGain: 0, // what the app has learned about the piano and the microphone
 };
 const KB_HEIGHT = { small: 92, medium: 122, large: 160 };
@@ -91,6 +91,17 @@ function settings(back = home) {
   const heardText = h('div', { class: 'heard' }, '–');
   const testBtn = h('button', { onclick: () => test(!Listen.stream) }, 'Test the microphone');
   let tuningBox = null, samples = null, tuneTimer = 0, alive = true;
+  // Counts the frames the screen really shows, once a second, so the screen's speed can be checked.
+  const fpsOut = h('output', {}, 'measuring…');
+  let fpsFrames = 0, fpsStart = 0;
+  const fpsLoop = t => {
+    if (!alive) return;
+    if (!fpsStart) fpsStart = t;
+    fpsFrames++;
+    if (t - fpsStart >= 1000) { fpsOut.textContent = Math.round(fpsFrames * 1000 / (t - fpsStart)) + ' frames a second'; fpsFrames = 0; fpsStart = t; }
+    requestAnimationFrame(fpsLoop);
+  };
+  requestAnimationFrame(fpsLoop);
   async function test(on) {
     if (!on) { Listen.stopMic(); testBtn.textContent = 'Test the microphone'; level.style.width = '0'; heardText.textContent = '–'; return false; }
     const ok = await openMic();
@@ -202,6 +213,8 @@ function settings(back = home) {
       toggle('rhythm', 'Mark rhythm', 'Report notes that come too early or too late.'),
       choose('goal', 'Daily goal', 'Practice runs a day.', [[1, '1'], [3, '3'], [5, '5'], [10, '10']])),
     panel('Screen',
+      row('Screen speed', 'How many frames a second the screen is showing right now. The Tab S10 FE can show 90.', fpsOut),
+      toggle('fps', 'Show the frame rate', 'A small counter on the falling-notes screen.'),
       toggle('strip', 'Sheet music above falling notes'),
       choose('kbSize', 'Keyboard height', null, [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]),
       choose('kbKeys', 'Keys shown', 'More octaves make narrower keys.', [['fit', 'Fit the piece'], ['4', '4 octaves'], ['5', '5 octaves']]),

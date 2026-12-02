@@ -16,6 +16,9 @@ function falling(piece, startHands, startBar) {
   // Long notes that must keep sounding while others are played, and a chord that is only partly heard.
   let sustains = [], partialAt = 0;
   let sheet = null, points = [], painted = '';
+  // Drawing at the screen's own speed (90 Hz on the Tab S10 FE): the strip of music moves by a transform, and the things that did
+  // not need to change every frame are only updated when they change.
+  let stripX = 0, stripMax = 0, stripView = 0, litSig = '', endBeat = 0, mineList = null, pedalOn = false, fpsFrames = 0, fpsAt = 0, tickCount = 0;
 
   const modeBtns = [['watch', '1 Watch'], ['wait', '2 Wait for me'], ['play', '3 Play along']].map(([id, label]) => {
     const b = h('button', { onclick: () => { mode = id; store.data.fallMode = id; store.save(); reset(); } }, label);
@@ -43,7 +46,10 @@ function falling(piece, startHands, startBar) {
   const big = h('div', { class: 'count' });
   const canvas = h('canvas');
   const progress = h('i');
-  const strip = h('div', { class: 'strip', hidden: !opts.strip });
+  const track = h('div', { class: 'track' });
+  const strip = h('div', { class: 'strip', hidden: !opts.strip }, track);
+  const pedalTag = h('div', { class: 'pedaltag', hidden: true }, 'Pedal');
+  const fpsTag = h('div', { class: 'fpstag', hidden: !opts.fps });
   const kbHost = h('div', { class: 'kbwrap tall' });
   const holdFill = h('i');
   const holdText = h('span');
@@ -58,11 +64,13 @@ function falling(piece, startHands, startBar) {
       handBtns.length ? h('span', { class: 'group' }, ...handBtns) : null, ear),
     h('div', { class: 'level thin' }, progress),
     strip,
-    h('div', { class: 'fallwrap' }, canvas, message, praise, big, holdBox, coach), kbHost);
+    h('div', { class: 'fallwrap' }, canvas, message, praise, big, holdBox, coach, pedalTag, fpsTag), kbHost);
   const water = new Waterfall(canvas);
   water.ahead = opts.ahead;
+  water.bar = piece.pickup ? 0 : piece.time[0]; // a stronger line at the start of each bar
   const spb = () => 60 / (piece.bpm * speed);
-  const mine = () => notes.filter(n => hands.includes(n.hand));
+  // The notes of the chosen hands; kept until the notes or the hands change (reset), since it is asked for many times a frame.
+  const mine = () => mineList || (mineList = notes.filter(n => hands.includes(n.hand)));
   const waiting = n => n.state !== 'good' && n.state !== 'held';
   const nextNote = () => mine().find(waiting) || null;
   const dueAt = beat => mine().filter(n => n.beat === beat && waiting(n));
@@ -75,21 +83,26 @@ function falling(piece, startHands, startBar) {
     sheet.svg.style.width = w * scale + 'px';
     sheet.svg.style.height = tall + 'px';
     strip.style.height = tall + 'px';
-    strip.replaceChildren(sheet.svg, h('div', { class: 'tail' }));
+    stripView = strip.clientWidth || window.innerWidth;
+    // After the music there is room to scroll its last bar up to the left of the strip (the "tail").
+    track.replaceChildren(sheet.svg, h('div', { class: 'tail', style: `flex:0 0 ${Math.round(stripView * .7)}px` }));
+    stripMax = Math.max(0, w * scale + stripView * .7 - stripView);
     // Where each beat sits along the line of music, for smooth scrolling.
     const at = new Map();
     mine().forEach(n => { const g = sheet.notes.get(n.id); if (g) at.set(n.beat, Number(g.dataset.x) * scale); });
     points = [...at].sort((a, b) => a[0] - b[0]);
-    strip.scrollLeft = 0; painted = '';
+    stripX = 0; track.style.transform = 'translate3d(0,0,0)'; painted = '';
   }
-  function moveStrip() {
+  // dt: seconds since the last frame, so the strip glides the same way at 60, 90 or 120 frames a second.
+  function moveStrip(dt) {
     if (!sheet || !points.length) return;
     let i = 0;
     while (i + 1 < points.length && points[i + 1][0] <= now) i++;
     const a = points[i], b = points[i + 1] || a;
     const part = b === a ? 0 : Math.max(0, Math.min(1, (now - a[0]) / (b[0] - a[0])));
-    const target = a[1] + (b[1] - a[1]) * part - strip.clientWidth * .3;
-    strip.scrollLeft += (target - strip.scrollLeft) * .25;
+    const target = Math.max(0, Math.min(stripMax, a[1] + (b[1] - a[1]) * part - stripView * .3));
+    const next = stripX + (target - stripX) * (1 - Math.pow(.75, Math.min(dt, .1) * 60));
+    if (Math.abs(next - stripX) > .02) { stripX = next; track.style.transform = `translate3d(${-stripX.toFixed(2)}px,0,0)`; }
     const current = mode === 'wait' ? (pending ? pending.beat : null) : Math.max(...mine().filter(n => n.beat <= now).map(n => n.beat), -99);
     const key = current + ':' + notes.map(n => n.state[0] || '-').join('') + ':' + running;
     if (key === painted) return;
@@ -107,6 +120,8 @@ function falling(piece, startHands, startBar) {
     handBtns.forEach(b => b.classList.toggle('on', b.dataset.h === hands.join()));
     // Only the chosen hand falls, so that every lit key is one to play.
     notes = expectedNotes(piece, hands).map(n => ({ ...n, state: '', sounded: false }));
+    mineList = null; litSig = ''; endBeat = Math.max(...notes.map(n => n.beat + n.dur));
+    pedalOn = false; pedalTag.classList.remove('down'); pedalTag.hidden = !(mode === 'watch' && piece.pedal);
     const range = keyRange(expectedNotes(piece, ['R', 'L']).map(n => n.midi));
     kb = new Keyboard(kbHost, range[0], range[1], m => { Sound.note(m, .6); heard(m, Listen.now(), 'screen'); }, m => lifted(m, Listen.now(), false, 'screen'));
     holding = null; ignoreUntil = 0; sustains = []; partialAt = 0; holdBox.hidden = true;
@@ -150,6 +165,12 @@ function falling(piece, startHands, startBar) {
     frame = requestAnimationFrame(tick);
     const dt = Math.max(0, Math.min(1, (time - previous) / 1000));
     previous = time;
+    // If the strip's width has changed (the tablet was turned), draw it again.
+    if (++tickCount % 60 === 0 && opts.strip && strip.clientWidth && Math.abs(strip.clientWidth - stripView) > 2) drawStrip();
+    if (opts.fps) {
+      fpsFrames++;
+      if (time - fpsAt >= 500) { fpsTag.textContent = Math.round(fpsFrames * 1000 / (time - fpsAt)) + ' frames a second'; fpsFrames = 0; fpsAt = time; }
+    }
     if (running && !paused) advance(dt);
     if (running && !paused && mode === 'wait') watchForTrouble();
     // Tell the listener which notes to look out for.
@@ -170,15 +191,31 @@ function falling(piece, startHands, startBar) {
     const lit = new Map();
     const helping = helpLevel && pending ? dueAt(pending.beat).map(n => n.midi) : [];
     notes.forEach(n => { if (waiting(n) && n.beat <= now + .02 && n.beat + n.dur * .92 > now && running && !helping.includes(n.midi)) lit.set(n.midi, n.hand); });
-    kb.keys.forEach((k, m) => {
-      k.classList.toggle('litR', lit.get(m) === 'R'); k.classList.toggle('litL', lit.get(m) === 'L');
-      k.classList.toggle('help', helping.includes(m)); k.classList.toggle('oops', helpLevel > 0 && m === lastWrong);
-    });
+    // Only touch the keys when something about them has changed.
+    const sig = [...lit].join() + '|' + helping.join() + '|' + (helpLevel > 0 ? lastWrong : '');
+    if (sig !== litSig) {
+      litSig = sig;
+      kb.keys.forEach((k, m) => {
+        k.classList.toggle('litR', lit.get(m) === 'R'); k.classList.toggle('litL', lit.get(m) === 'L');
+        k.classList.toggle('help', helping.includes(m)); k.classList.toggle('oops', helpLevel > 0 && m === lastWrong);
+      });
+    }
     paintHold();
+    water.playing = running && !paused;
     water.draw(kb, notes, now, time);
-    moveStrip();
-    const end = Math.max(...notes.map(n => n.beat + n.dur));
-    progress.style.width = Math.max(0, Math.min(100, now / end * 100)) + '%';
+    moveStrip(dt);
+    if (pedalTag.hidden === false) {
+      const down = running && !paused && pedalDownAt(now);
+      if (down !== pedalOn) { pedalOn = down; pedalTag.classList.toggle('down', down); }
+    }
+    const bar = Math.max(0, Math.min(100, now / endBeat * 100)).toFixed(1) + '%';
+    if (bar !== progress.style.width) progress.style.width = bar;
+  }
+  // Whether the demonstration's sustain pedal is down at this beat.
+  function pedalDownAt(beat) {
+    let down = false;
+    for (const e of piece.pedal) { if (e.beat > beat) break; down = e.down; }
+    return down;
   }
 
   function advance(dt) {
@@ -207,7 +244,8 @@ function falling(piece, startHands, startBar) {
       n.sounded = true;
       // The app plays the notes only when watching, so that the microphone hears just you.
       if (mode !== 'watch') continue;
-      Sound.note(n.midi, Math.max(.15, n.dur * spb() * .9));
+      const held = Math.max(.15, n.dur * spb() * .9);
+      Sound.note(n.midi, held, 0, Sound.ringFor(piece.pedal, n.beat + held / spb(), spb()));
       water.flash(n.midi, n.hand === 'R' ? '#ff9a3c' : '#2fb8ff');
     }
     const last = mine().reduce((a, n) => (n.beat >= a.beat ? n : a));
