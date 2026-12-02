@@ -367,8 +367,9 @@ function practice(piece, startHands, arrived) {
     big.textContent = sayName(m);
     live();
   }
-  function lifted(m, t) {
+  function lifted(m, t, cut, source, sure) {
     if (mode !== 'record') return;
+    if (source === 'mic' && sure === false && !cut) return; // may only have faded into the room noise
     const n = [...take].reverse().find(x => x.end === undefined && (x.midi - m) % 12 === 0);
     if (n) n.end = t;
   }

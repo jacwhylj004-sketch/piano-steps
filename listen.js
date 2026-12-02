@@ -55,34 +55,41 @@ class NoteTracker {
   constructor(onNote, config = {}, onRelease = null) { this.onNote = onNote; this.config = config; this.onRelease = onRelease; this.reset(); }
   reset() { this.current = null; this.cand = null; this.count = 0; this.candAt = 0; this.recent = []; this.onsetAt = -1; this.floor = .004; this.quiet = 0; this.lastAt = -9; this.gate = .006; this.sounding = null; this.tail = []; this.gone = 0; }
   // The note being held has ended. "cut" means a new key press ended it.
-  release(t, cut) {
+  release(t, cut, sure = true) {
     const m = this.sounding;
     this.sounding = null;
-    if (m !== null && this.onRelease) this.onRelease(m, t, cut);
+    if (m !== null && !cut) { this.lastRelMidi = m; this.lastRelAt = this.now; }
+    if (m !== null && this.onRelease) this.onRelease(m, t, cut, sure);
   }
-  frame(rms, midi, t) {
+  frame(rms, midi, t, eased = false) {
+    this.now = t;
     const sens = this.config.sens || 6;
     this.floor = rms < this.floor ? rms * .3 + this.floor * .7 : this.floor * 1.001;
     // Higher sensitivity lets quieter playing through, and takes a smaller jump in loudness to mean a new key.
     const gate = this.gate = Math.max(.024 * Math.pow(.74, sens - 1), Math.min(.05, this.floor * (3.8 - sens * .15)));
+    const g = eased ? gate * .6 : gate; // the level a new note must reach
     if (this.sounding !== null) {
       // A held piano note fades slowly. Lifting the key makes the loudness fall away sharply.
-      this.tail.push(rms); if (this.tail.length > 10) this.tail.shift();
-      // A dip while the same pitch is still clearly heard is the two strings of a key beating, not a key lifted.
+      // The two strings of a key beat against each other, so the loudness swells and dips while the key is held.
+      // A key is only taken as let go when the sound stays low for about a quarter of a second, well under a reference
+      // level that fades slowly, so that a dip does not count. The release is dated from when the fall began.
+      this.ref = Math.max(rms, (this.ref || 0) * .97);
       const still = midi === this.sounding && rms > gate * .5;
-      const dropped = rms < Math.max(.0011, Math.min(this.floor * 1.25, gate * .3)) || (t - this.lastAt > .14 && rms < Math.max(...this.tail) * (still ? .15 : .38));
-      this.gone = dropped ? this.gone + 1 : 0;
-      if (this.gone >= 5) this.release(t - .08, false);
+      const fell = rms < Math.max(.0011, Math.min(this.floor * 1.25, gate * .3)) || (t - this.lastAt > .14 && rms < this.ref * (still ? .12 : .25));
+      const sharp = t - this.lastAt > .14 && rms < this.ref * (still ? .12 : .25);
+      if (fell) { if (!this.goneSince) { this.goneSince = t; this.sure = sharp; } this.gone++; } else { this.gone = 0; this.goneSince = 0; }
+      // "sure" is false when the note only faded into the room noise, which could be a long note simply dying away.
+      if (this.gone >= 14) this.release(this.goneSince - .02, false, this.sure);
     }
     const low = this.recent.length ? Math.min(...this.recent) : 0;
     // Two notes ringing together make the loudness wobble. A real key press also rises above the recent peak.
     const peak = this.recent.length ? Math.max(...this.recent) : 0;
     this.recent.push(rms); if (this.recent.length > 10) this.recent.shift();
-    if (rms > gate && rms > low * (1.65 - sens * .04) + .0015 && rms > peak * 1.07 && t - this.lastAt > .09 && (this.onsetAt < 0 || t - this.onsetAt > .12)) {
+    if (rms > g && rms > low * (1.65 - sens * .04) + .0015 && rms > peak * 1.07 && t - this.lastAt > .09 && (this.onsetAt < 0 || t - this.onsetAt > .12)) {
       // A key was struck. Forget the pitch heard so far, which belongs to the note before.
-      this.onsetAt = t; this.cand = null; this.count = 0;
+      this.onsetAt = t; this.cand = null; this.count = 0; this.onsetRms = rms; this.onsetPeak = peak;
     }
-    if (rms < gate) {
+    if (rms < g) {
       if (++this.quiet >= 6) { this.current = null; this.cand = null; this.count = 0; }
       return;
     }
@@ -96,13 +103,19 @@ class NoteTracker {
       accept = this.count >= 3 && t - this.onsetAt >= (this.config.quick === false ? .1 : .055);
     } else if (this.current !== null && midi !== this.current && this.count >= 8) {
       // A change with no new hammer strike: ignore jumps to a harmonic of the note still ringing.
-      accept = ![12, 19, 24].includes(Math.abs(midi - this.current));
-    } else if (this.current === null && this.count >= 8 && t - this.lastAt > .2 && rms > gate * 1.8) accept = true;
+      accept = ![12, 19, 24, 28, 31, 34, 36].includes(Math.abs(midi - this.current));
+    } else if (this.current === null && this.count >= 8 && t - this.lastAt > .2 && rms > g * 1.8
+      && midi !== this.sounding && !(midi === this.lastRelMidi && t - this.lastRelAt < 1.5)) accept = true; // not the swell of a note just heard
+    // The same key "struck again" while it is still ringing, with hardly any rise in loudness, is the swell of a held note.
+    if (accept && struck && midi === this.sounding && this.onsetRms < this.onsetPeak * 1.25) {
+      this.onsetAt = -1; this.cand = null; this.count = 0;
+      return;
+    }
     if (accept) {
       const at = struck ? this.onsetAt : this.candAt;
       this.release(at, true);
       this.current = midi; this.lastAt = t; this.onsetAt = -1; this.recent = [rms];
-      this.sounding = midi; this.tail = [rms]; this.gone = 0;
+      this.sounding = midi; this.tail = [rms]; this.gone = 0; this.goneSince = 0; this.ref = rms;
       this.onNote(midi, at);
     }
   }
@@ -121,7 +134,7 @@ const Listen = {
   now: () => performance.now() / 1000,
   emit(midi, t, source) { if (this.onNote) this.onNote(midi, t, source); },
   usingMidi() { return this.midiNames.length > 0; },
-  lift(midi, t, cut, source) { if (this.onRelease) this.onRelease(midi, t, cut, source); },
+  lift(midi, t, cut, source, sure) { if (this.onRelease) this.onRelease(midi, t, cut, source, sure); },
 
   async startMic() {
     if (this.stream) return true;
@@ -186,16 +199,24 @@ const Listen = {
       rate = ctx.sampleRate;
       read = buf => this.analyser.getFloatTimeDomainData(buf);
     }
-    this.rate = rate;
+    this.rate = rate; this.gain = 1; this.peak = 0;
     if (window.Learn) Learn.apply(rate); // the notes the player recorded with "Learn my piano"
     const buf = new Float32Array(4096);
     const tracker = new NoteTracker((m, t) => { if (!this.usingMidi()) this.emit(m, t, 'mic'); }, this.config,
-      (m, t, cut) => { if (!this.usingMidi()) this.lift(m, t, cut, 'mic'); });
+      (m, t, cut, sure) => { if (!this.usingMidi()) this.lift(m, t, cut, 'mic', sure); });
     // Music with several notes at once is checked against the spectrum instead (poly.js).
     const chords = new ChordTracker((m, t) => { if (!this.usingMidi()) this.emit(m, t, 'mic'); }, this.config,
-      (m, t, cut) => { if (!this.usingMidi()) this.lift(m, t, cut, 'mic'); });
+      (m, t, cut, sure) => { if (!this.usingMidi()) this.lift(m, t, cut, 'mic', sure); });
     this.timer = setInterval(() => {
       read(buf);
+      // Soft playing, or a raw microphone with no automatic volume, is lifted slowly towards a usual level.
+      let pk = 0;
+      for (let i = buf.length - 768; i < buf.length; i++) { const a = Math.abs(buf[i]); if (a > pk) pk = a; }
+      this.peak = Math.max(pk, (this.peak || 0) * .9994);
+      const target = Math.min(8, Math.max(1, .15 / Math.max(this.peak, .02)));
+      this.gain = this.gain || 1;
+      this.gain += (target - this.gain) * (target > this.gain ? .002 : .05);
+      if (this.gain > 1.02) for (let i = 0; i < buf.length; i++) buf[i] *= this.gain;
       // Loudness from only the newest samples, so that a new key strike shows up at once.
       let s = 0;
       for (let i = buf.length - 768; i < buf.length; i++) s += buf[i] * buf[i];
@@ -207,8 +228,9 @@ const Listen = {
         if (this.onLevel) this.onLevel(rms, null, chords.gate, null);
         return;
       }
-      const p = rms >= tracker.gate * .8 ? framePitch(buf, rate, this.config.tuning, this.expect) : { midi: null, cents: null };
-      tracker.frame(rms, p.midi, this.now());
+      // When the music is waiting for certain notes, a quieter sound that is one of them is let through.
+      const p = rms >= tracker.gate * (this.expect.length ? .4 : .8) ? framePitch(buf, rate, this.config.tuning, this.expect) : { midi: null, cents: null };
+      tracker.frame(rms, p.midi, this.now(), p.midi !== null && this.expect.includes(p.midi));
       if (this.onLevel) this.onLevel(rms, p.midi, tracker.gate, p.cents);
     }, 16);
   },

@@ -313,7 +313,9 @@ function falling(piece, startHands, startBar) {
     notes.filter(n => n.beat >= Math.min(...inBar.map(x => x.beat))).forEach(n => { n.state = ''; n.sounded = false; });
     now = Math.min(...inBar.map(n => n.beat)) - 1; pending = null; reached = -99; painted = ''; holding = null; sustains = []; partialAt = 0; calm(null);
   }
-  function lifted(m, t, cut, source) {
+  function lifted(m, t, cut, source, sure) {
+    // A note that only faded into the room noise may still be held: the microphone cannot tell, so it is not held against the player.
+    if (source === 'mic' && sure === false && !cut) return;
     if (mode === 'play') {
       const n = [...take].reverse().find(x => x.end === undefined && (x.midi - m) % 12 === 0);
       if (n) n.end = t - pausedFor;

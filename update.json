@@ -1,13 +1,13 @@
 {
-    "build":  8,
-    "name":  "1.5.2",
+    "build":  9,
+    "name":  "1.5.3",
     "shell":  2,
-    "notes":  "The song now plays at its real speed of 120 beats a minute; the speed buttons read 60, 90 and 120.",
+    "notes":  "Held notes are no longer let go early when they swell and dip, soft notes are heard more easily, and notes that only fade are not counted against you.",
     "files":  [
                   {
                       "path":  "app.js",
-                      "sha256":  "3e1503bcf078e936d0fcc1d213a92126dffca76e20b1884409f6f13bb49e98d8",
-                      "size":  22424
+                      "sha256":  "526cd200eaa1ccb09e02220599d69ebdb6cb3dfe356a09b75208368f39a97ef7",
+                      "size":  22546
                   },
                   {
                       "path":  "compare.js",
@@ -21,8 +21,8 @@
                   },
                   {
                       "path":  "falling.js",
-                      "sha256":  "77c0b842347dca74145522eac22d2a05d99641a4d091d55e7124c23710263ec8",
-                      "size":  24730
+                      "sha256":  "9998cb77c10557ae1c45501e66fca1fa3119c58b18017748c75c161cd692e769",
+                      "size":  24931
                   },
                   {
                       "path":  "index.html",
@@ -36,8 +36,8 @@
                   },
                   {
                       "path":  "listen.js",
-                      "sha256":  "52fccb651fa7d4e0afe9492eae1b42e47027e746c14e57e1e724963892ce4892",
-                      "size":  14328
+                      "sha256":  "d5d77fa69db6b09477123b855d204c13d64bd1e008b66b8020d778d79b4664e5",
+                      "size":  16387
                   },
                   {
                       "path":  "mine.js",
@@ -51,8 +51,8 @@
                   },
                   {
                       "path":  "poly.js",
-                      "sha256":  "2ca5710c4527acc3cba2b94800244f0813e9d4298ba8e16cf76b75be66a6bd66",
-                      "size":  17211
+                      "sha256":  "e6b5ad4a690243c8d9bd86f12b9230ef1bf769ea8fb094fda9d26440f1b2bb3b",
+                      "size":  18154
                   },
                   {
                       "path":  "settings.js",
@@ -71,8 +71,8 @@
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "41da5637c9295ac6f3315bbebe1e419750272ebac14d4e3ea798e75ee05899a5",
-                      "size":  179
+                      "sha256":  "1c1344ef4af72a14e91e9fa9888a9399c2d404d1f2d00740b845dfb7ceff4131",
+                      "size":  231
                   },
                   {
                       "path":  "waterfall.js",

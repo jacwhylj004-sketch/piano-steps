@@ -197,7 +197,7 @@ function judgeTemplates(mag, rate, tuning, want, ringing) {
 // Follows key strikes and reports the notes of a chord. Feed it a frame about every 16 ms, like NoteTracker.
 class ChordTracker {
   constructor(onNote, config = {}, onRelease = null) { this.onNote = onNote; this.config = config; this.onRelease = onRelease; this.reset(); }
-  reset() { this.recent = []; this.history = []; this.floor = .004; this.gate = .006; this.strike = null; this.lastAt = -9; this.held = new Map(); }
+  reset() { this.recent = []; this.history = []; this.floor = .004; this.gate = .006; this.strike = null; this.lastAt = -9; this.held = new Map(); this.lastNotes = new Set(); this.p1 = this.p2 = 0; }
   // buf: the newest audio, at least FFT_SIZE samples. want/ringing: from the screen.
   // first: the notes due next. "want" may also hold the ones after them.
   frame(rms, buf, rate, t, want, ringing, first = want) {
@@ -206,7 +206,13 @@ class ChordTracker {
     const gate = this.gate = Math.max(.024 * Math.pow(.74, sens - 1), Math.min(.05, this.floor * (3.8 - sens * .15)));
     const low = this.recent.length ? Math.min(...this.recent) : 0, peak = this.recent.length ? Math.max(...this.recent) : 0;
     this.recent.push(rms); if (this.recent.length > 10) this.recent.shift();
-    const struck = rms > gate && rms > low * (1.6 - sens * .04) + .0015 && rms > peak * 1.06 && t - this.lastAt > .1;
+    // A key struck again while it is still held (two strings beating make a held note swell and dip) must rise within a
+    // frame or two, which a swell never does.
+    const near = Math.max(this.p1 || 0, this.p2 || 0);
+    this.p2 = this.p1; this.p1 = rms;
+    const again = ChordTracker.guardSwell && first.length > 0 && first.every(m => this.held.has(m) && this.lastNotes.has(m));
+    const struck = rms > gate && rms > low * (1.6 - sens * .04) + .0015 && rms > peak * 1.06 && t - this.lastAt > .1
+      && (!again || rms > near * 1.2);
     let mag = null, now = null, faint = null;
     const bins = () => mag || (mag = spectrum(buf.subarray(buf.length - FFT_SIZE)));
     const look = () => now || (now = peaksOf(bins(), rate));
@@ -254,6 +260,7 @@ class ChordTracker {
           this.held.set(m, { at: k.t, level: group ? 0 : strength(look(), m, tuning), gone: 0, group });
           this.onNote(m, k.t);
         }
+        if (k.told.size) this.lastNotes = new Set(k.told); // the notes of the latest key press
         if (k.first.every(m => k.told.has(m))) this.strike = null;
         else if (age > .22) {
           // The notes due are not all there: report what was played instead.
@@ -284,13 +291,15 @@ class ChordTracker {
       // The reference level follows a fading note closely, so a long note that is simply dying away is not taken as released.
       h.level = Math.max(h.level * .955, s);
       h.gone = s < h.level * .22 ? h.gone + 1 : 0;
-      if (h.gone >= 5) {
+      if (h.gone === 1) { h.goneAt = t; h.sure = !quiet; } // not sure when it only faded into the room noise
+      // The sound must stay low for about a quarter of a second, so that the dips of a beating note do not count.
+      if (h.gone >= 14) {
         if (h.group) {
           // Notes of a cluster are pressed and let go together, so they end when about half of them have faded.
           const alive = h.group.filter(n => this.held.has(n));
-          if (alive.filter(n => this.held.get(n).gone >= 5).length * 2 < alive.length) continue;
-          for (const n of h.group) if (this.held.has(n)) { this.held.delete(n); if (this.onRelease) this.onRelease(n, t - .07, false); }
-        } else { this.held.delete(m); if (this.onRelease) this.onRelease(m, t - .07, false); }
+          if (alive.filter(n => this.held.get(n).gone >= 14).length * 2 < alive.length) continue;
+          for (const n of h.group) if (this.held.has(n)) { this.held.delete(n); if (this.onRelease) this.onRelease(n, h.goneAt - .02, false, h.sure); }
+        } else { this.held.delete(m); if (this.onRelease) this.onRelease(m, h.goneAt - .02, false, h.sure); }
       }
     }
     // Keep one snapshot from about 100 ms ago.
@@ -300,4 +309,5 @@ class ChordTracker {
     }
   }
 }
+ChordTracker.guardSwell = true; // a note struck again while held must rise fast (tests switch it off to compare)
 ChordTracker.templates = true; // template matching for clusters of neighbouring notes (tests switch it off to compare)

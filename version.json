@@ -1,6 +1,6 @@
 {
-    "build":  8,
-    "name":  "1.5.2",
+    "build":  9,
+    "name":  "1.5.3",
     "shell":  2,
-    "notes":  "The song now plays at its real speed of 120 beats a minute; the speed buttons read 60, 90 and 120."
+    "notes":  "Held notes are no longer let go early when they swell and dip, soft notes are heard more easily, and notes that only fade are not counted against you."
 }
