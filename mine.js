@@ -43,7 +43,7 @@
   const rangeOf = (from, to, hand) => { const out = []; for (let n = from; n <= to; n++) out.push((hand === 'R' ? RH : LH)[n]); return out; };
   const make = (id, title, by, bars, extra) => {
     const R = bars.flatMap(([a, b]) => rangeOf(a, b, 'R')).join(' | '), L = bars.flatMap(([a, b]) => rangeOf(a, b, 'L')).join(' | ');
-    return { id, mine: true, level: 3, title, by, bpm: 60, time: [3, 4], R, L, ...extra,
+    return { id, mine: true, level: 3, title, by, bpm: 120, time: [3, 4], R, L, ...extra,
       parts: { R: parsePart(R, 'R'), L: parsePart(L, 'L') } };
   };
 

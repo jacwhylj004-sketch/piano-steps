@@ -1,8 +1,8 @@
 {
-    "build":  7,
-    "name":  "1.5.1",
+    "build":  8,
+    "name":  "1.5.2",
     "shell":  2,
-    "notes":  "Long held notes are no longer treated as let go when they fade, and the speed buttons now show beats a minute.",
+    "notes":  "The song now plays at its real speed of 120 beats a minute; the speed buttons read 60, 90 and 120.",
     "files":  [
                   {
                       "path":  "app.js",
@@ -41,8 +41,8 @@
                   },
                   {
                       "path":  "mine.js",
-                      "sha256":  "2cd5ee75728981a25c33bc7e5420631c2f19a57469d93203cfc86b4fffc897bc",
-                      "size":  6392
+                      "sha256":  "57c88e1d88d152332075f4f875ad252afe8884aeb5c728a7d11522369c59fc00",
+                      "size":  6393
                   },
                   {
                       "path":  "music.js",
@@ -71,8 +71,8 @@
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "d77bf38636c28f6f5fef34f1f0803352ef96ac8a99a56b969679f6ab124a9b76",
-                      "size":  191
+                      "sha256":  "41da5637c9295ac6f3315bbebe1e419750272ebac14d4e3ea798e75ee05899a5",
+                      "size":  179
                   },
                   {
                       "path":  "waterfall.js",
