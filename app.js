@@ -133,11 +133,18 @@ function micCheck() {
   main.append(kbHost);
   const kb = new Keyboard(kbHost, ...keyRange([48, 83]), m => Sound.note(m, .7));
   const device = () => status.textContent = Listen.usingMidi() ? 'USB keyboard connected: ' + Listen.midiNames.join(', ') : `Listening: ${Listen.sourceText || 'microphone'}`;
+  const advice = h('p', { class: 'hint' }, '');
+  const adviceTimer = setInterval(() => { advice.textContent = Listen.stream && !Listen.usingMidi() ? listeningSummary() : ''; }, 700);
+  main.querySelector('.intro').append(advice);
+  let lastCents = null;
   Listen.onDevices = device;
-  Listen.onNote = m => { big.textContent = sayName(m); kb.clear(); kb.mark(m, 'want'); };
-  Listen.onLevel = rms => bar.style.width = Math.min(100, Math.sqrt(rms) * 220) + '%';
+  Listen.onNote = m => { big.textContent = sayName(m) + (lastCents === null ? '' : ` · ${tuningWords(lastCents)}`); kb.clear(); kb.mark(m, 'want'); };
+  Listen.onLevel = (rms, midi, gate, cents) => {
+    bar.style.width = Math.min(100, Math.sqrt(rms) * 220) + '%';
+    if (midi !== null && cents !== null && rms > gate) lastCents = cents;
+  };
   openMic().then(ok => { if (ok || Listen.usingMidi()) device(); else status.textContent = 'No microphone.'; });
-  screen = { leave: () => Listen.stopMic() };
+  screen = { leave: () => { clearInterval(adviceTimer); Listen.stopMic(); } };
 }
 
 // Sheet music practice. "arrived" carries a take recorded in the falling-notes screen.

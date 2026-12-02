@@ -3,11 +3,12 @@
 // from nothing, this looks for each expected note in the spectrum, and for strong sounds that none of them explain.
 
 const FFT_SIZE = 4096;
-const hann = Float32Array.from({ length: FFT_SIZE }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / FFT_SIZE));
+const hanns = new Map();
+const hannOf = n => { let h = hanns.get(n); if (!h) { h = Float32Array.from({ length: n }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / n)); hanns.set(n, h); } return h; };
 
-// Magnitude spectrum of FFT_SIZE samples (radix-2 FFT).
-function spectrum(samples) {
-  const n = FFT_SIZE, re = new Float32Array(n), im = new Float32Array(n);
+// Magnitude spectrum of n samples (radix-2 FFT; n is FFT_SIZE unless a shorter stretch is wanted).
+function spectrum(samples, n = FFT_SIZE) {
+  const re = new Float32Array(n), im = new Float32Array(n), hann = hannOf(n);
   for (let i = 0, j = 0; i < n; i++) {
     re[j] = samples[i] * hann[i];
     let bit = n >> 1;
@@ -63,8 +64,35 @@ function strength(found, m, tuning) {
   const f = noteFreq(m, tuning);
   const one = near(found.list, f), two = near(found.list, 2 * f), three = near(found.list, 3 * f);
   let s = one ? one.a : 0;
-  if (m < 55 && two && three) s = Math.max(s, Math.min(two.a, three.a) * 1.2);
+  // Low notes have a weak first partial, and so do notes on a piano or through a microphone that favours the higher
+  // partials: then the second and third partials together show the note.
+  if ((m < 55 || ChordTracker.upperPartials) && two && three) s = Math.max(s, Math.min(two.a, three.a) * 1.2);
   return s;
+}
+
+// Where the piano sits against standard pitch (in cents): the pattern of partials of the notes that are wanted or still
+// ringing is slid along the peaks of the sound until they line up best. All the notes share the same offset, so
+// neighbouring notes help instead of confusing it. Returns null when nothing lines up clearly.
+function combOffset(found, notes) {
+  const marks = [];
+  for (const m of notes) if (m >= 40) for (let h = 1; h <= 3; h++) marks.push({ f: noteFreq(m, 0) * h, w: h === 1 ? 1 : h === 2 ? .7 : .5 });
+  if (!marks.length) return null;
+  const steps = 26, grid = new Float32Array(steps);
+  for (let i = 0; i < steps; i++) {
+    const d = -50 + i * 4;
+    let s = 0;
+    for (const k of marks) for (const p of found.list) {
+      const off = cents(p.f, k.f) - d;
+      if (Math.abs(off) < 54) s += p.a * k.w * Math.exp(-(off / 18) * (off / 18));
+    }
+    grid[i] = s;
+  }
+  let best = 0, total = 0;
+  for (let i = 0; i < steps; i++) { total += grid[i]; if (grid[i] > grid[best]) best = i; }
+  // It has to stand out clearly from the average, or the chord says nothing about the tuning.
+  if (!(grid[best] > 1.8 * total / steps)) return null;
+  const a = grid[Math.max(0, best - 1)], b = grid[best], c = grid[Math.min(steps - 1, best + 1)], den = a - 2 * b + c;
+  return -50 + best * 4 + (den ? 2 * (a - c) / den : 0);
 }
 
 // want: notes that should be starting now. ringing: notes that may still be sounding. before: spectra from the
@@ -89,7 +117,7 @@ function judgeChord(found, before, want, ringing, tuning = 0, settled = false) {
   // A quickly repeated note may not seem to grow. If a key was certainly struck and nothing else new can be found,
   // it was that note again.
   const present = settled && !grown.length && !extra.length ? heard : grown;
-  return { present, extra: extra.map(p => Math.round(69 + 12 * Math.log2(p.f / 440) - tuning / 100)) };
+  return { present, heard, extra: extra.map(p => Math.round(69 + 12 * Math.log2(p.f / 440) - tuning / 100)) };
 }
 
 // ---- Template matching, for clusters of neighbouring notes.
@@ -194,16 +222,42 @@ function judgeTemplates(mag, rate, tuning, want, ringing) {
   };
 }
 
+// New sound that appears in the partials, seen over a short stretch (about 20 ms) against the stretch just before. A soft
+// note played on top of loud notes that are still ringing hardly changes the overall loudness, so the loudness cannot show
+// it, but it always adds new partials. The ringing notes only fade and sway, which adds very little. Returns how much new
+// sound there is: in tests, notes that were struck gave 24 or more and everything else 6 at most.
+const ONSET_FROM = 200, ONSET_TO = 4000;
+class OnsetFlux {
+  constructor() { this.prev = null; this.recent = []; }
+  reset() { this.prev = null; this.recent = []; }
+  // buf: the newest audio. noise: the rms of the room's quiet, so that its bins do not count as sound.
+  frame(buf, rate, noise = 0) {
+    const W = Math.pow(2, Math.round(Math.log2(rate * .021))), lo = Math.ceil(ONSET_FROM * W / rate), hi = Math.floor(ONSET_TO * W / rate);
+    const mag = spectrum(buf.subarray(buf.length - W), W), cur = new Float32Array(hi - lo + 1), floor = Math.max(1e-3, noise * .12);
+    for (let i = lo; i <= hi; i++) cur[i - lo] = Math.log(mag[i] + floor);
+    let flux = 0;
+    if (this.prev) for (let i = 0; i < cur.length; i++) {
+      const p = Math.max(this.prev[i], this.prev[i > 0 ? i - 1 : 0], this.prev[i < cur.length - 1 ? i + 1 : i]);
+      if (cur[i] > p) flux += cur[i] - p;
+    }
+    this.prev = cur;
+    // What counts as a lot is judged against how busy the room's sound is, so a steady noise or a voice does not set it off.
+    const sorted = this.recent.slice().sort((a, b) => a - b), median = sorted.length ? sorted[sorted.length >> 1] : 0;
+    this.recent.push(flux); if (this.recent.length > 100) this.recent.shift();
+    return { flux, limit: Math.max(10, 6 * median) };
+  }
+}
+
 // Follows key strikes and reports the notes of a chord. Feed it a frame about every 16 ms, like NoteTracker.
 class ChordTracker {
-  constructor(onNote, config = {}, onRelease = null) { this.onNote = onNote; this.config = config; this.onRelease = onRelease; this.reset(); }
-  reset() { this.recent = []; this.history = []; this.floor = .004; this.gate = .006; this.strike = null; this.lastAt = -9; this.held = new Map(); this.lastNotes = new Set(); this.p1 = this.p2 = 0; }
+  constructor(onNote, config = {}, onRelease = null) { this.onNote = onNote; this.config = config; this.onRelease = onRelease; this.onsets = new OnsetFlux(); this.reset(); }
+  reset() { this.recent = []; this.history = []; this.floor = .004; this.gate = .006; this.strike = null; this.lastAt = -9; this.held = new Map(); this.lastNotes = new Set(); this.p1 = this.p2 = 0; this.onsets.reset(); this.onsetAt = -9; }
   // buf: the newest audio, at least FFT_SIZE samples. want/ringing: from the screen.
   // first: the notes due next. "want" may also hold the ones after them.
   frame(rms, buf, rate, t, want, ringing, first = want) {
-    const sens = this.config.sens || 6, tuning = this.config.tuning || 0;
+    const sens = this.config.sens || 6, tuning = effectiveTuning(this.config);
     this.floor = rms < this.floor ? rms * .3 + this.floor * .7 : this.floor * 1.001;
-    const gate = this.gate = Math.max(.024 * Math.pow(.74, sens - 1), Math.min(.05, this.floor * (3.8 - sens * .15)));
+    const gate = this.gate = Math.max(.024 * Math.pow(.74, sens - 1), Math.min(.05, this.floor * (3.8 - sens * .15)), (this.typ || 0) * .07);
     const low = this.recent.length ? Math.min(...this.recent) : 0, peak = this.recent.length ? Math.max(...this.recent) : 0;
     this.recent.push(rms); if (this.recent.length > 10) this.recent.shift();
     // A key struck again while it is still held (two strings beating make a held note swell and dip) must rise within a
@@ -211,8 +265,15 @@ class ChordTracker {
     const near = Math.max(this.p1 || 0, this.p2 || 0);
     this.p2 = this.p1; this.p1 = rms;
     const again = ChordTracker.guardSwell && first.length > 0 && first.every(m => this.held.has(m) && this.lastNotes.has(m));
-    const struck = rms > gate && rms > low * (1.6 - sens * .04) + .0015 && rms > peak * 1.06 && t - this.lastAt > .1
+    const loud = rms > gate && rms > low * (1.6 - sens * .04) + .0015 && rms > peak * 1.06 && t - this.lastAt > .1
       && (!again || rms > near * 1.2);
+    // A soft note over notes that are still ringing does not make the sound louder, but it does add new partials.
+    let soft = 0;
+    if (ChordTracker.onsets && first.length && rms > gate) {
+      const o = this.onsets.frame(buf, rate, this.floor);
+      if (o.flux > o.limit && t - this.onsetAt > .12) { soft = o.flux / o.limit; this.onsetAt = t; }
+    } else this.onsets.reset();
+    const struck = loud || soft > 0;
     let mag = null, now = null, faint = null;
     const bins = () => mag || (mag = spectrum(buf.subarray(buf.length - FFT_SIZE)));
     const look = () => now || (now = peaksOf(bins(), rate));
@@ -222,7 +283,7 @@ class ChordTracker {
       // What this key press can be is fixed now: the screen moves on as soon as the first note of it is reported.
       // The spectra from a moment ago show what was ringing before it.
       this.strike = { t, want: [...want], first: [...first], ringing: [...ringing], told: new Set(),
-        before: this.history.map(x => x.found).filter(Boolean), clear: rms > peak * 1.18 };
+        before: this.history.map(x => x.found).filter(Boolean), clear: rms > peak * 1.18 || soft >= 2 };
     }
     const k = this.strike;
     if (k) {
@@ -235,6 +296,20 @@ class ChordTracker {
         // A quickly repeated note may not seem to grow. If a key was certainly struck and nothing else new can be
         // found, it was that note again.
         if (!present.length && !k.told.size && age >= .09 && k.clear && !due.extra.length) present = judgeChord(look(), k.before, k.first, k.ringing, tuning, true).present;
+        // A note struck again while its last sound is still dying away (a repeated chord, or an octave pair such as a low B
+        // with the B above it): the old sound fades and the new one fills the listening window, so the note's strength dips
+        // and then climbs again. A note that is only ringing on never climbs.
+        k.low ||= new Map();
+        for (const m of k.first) {
+          if (!k.ringing.includes(m)) continue;
+          const s = strength(look(), m, tuning), lo = k.low.get(m);
+          if (lo === undefined || s < lo) k.low.set(m, s);
+          else if (age >= .12 && due.heard.includes(m) && s > lo * 1.12 && !present.includes(m)) present = [...present, m];
+        }
+        // A note that was already ringing may leave no sign of being struck again (its sound is simply there before and after).
+        // When other notes of the chord have plainly just been played and this one is still clearly sounding, it went with them.
+        if (ChordTracker.together && age >= .2 && k.clear && k.told.size + present.length > 0)
+          for (const m of k.first) if (k.ringing.includes(m) && due.heard.includes(m) && !present.includes(m)) present = [...present, m];
         // Clusters of neighbouring notes: match the sound against each note's template to find the ones the peaks hid.
         // Only chords with neighbouring notes need it: for the others the peaks are clear and catch wrong notes better.
         const cluster = ChordTracker.templates && k.first.length >= 3 && k.first.some((a, i) => k.first.some((b, j) => j > i && Math.abs(a - b) <= 2));
@@ -252,8 +327,15 @@ class ChordTracker {
         }
         // Report each note as soon as it is clear.
         if (cluster && !k.group) k.group = k.first.filter(m => k.first.some(n => n !== m && Math.abs(n - m) <= 2));
+        // How far the piano sits from standard pitch, from wanted notes that nothing else could be mistaken for.
+        if (!k.measured && age >= .08) {
+          k.measured = true;
+          const c = combOffset(look(), [...new Set([...k.want, ...k.ringing])]);
+          if (c !== null) Tuner.add(c, t);
+        }
         for (const m of [...present, ...hidden]) {
           if (k.told.has(m)) continue;
+          if (!k.told.size) this.typ = this.typ ? this.typ * .85 + rms * .15 : rms;
           k.told.add(m);
           const group = k.group && k.group.includes(m) ? k.group : undefined;
           // A cluster note's own peaks are lost among its neighbours, so its loudness is measured by its template instead.
@@ -262,7 +344,7 @@ class ChordTracker {
         }
         if (k.told.size) this.lastNotes = new Set(k.told); // the notes of the latest key press
         if (k.first.every(m => k.told.has(m))) this.strike = null;
-        else if (age > .22) {
+        else if (age > (k.first.some(m => !k.told.has(m) && k.ringing.includes(m)) ? .34 : .22)) {
           // The notes due are not all there: report what was played instead.
           if (!k.first.some(m => k.told.has(m))) for (const m of due.extra.slice(0, 2)) this.onNote(m, k.t);
           // A neighbouring note was played where one of the cluster should be.
@@ -310,4 +392,7 @@ class ChordTracker {
   }
 }
 ChordTracker.guardSwell = true; // a note struck again while held must rise fast (tests switch it off to compare)
+ChordTracker.upperPartials = true; // every note, not only low ones, may be shown by its second and third partials (tests switch it off to compare)
+ChordTracker.together = true; // ringing notes of a chord that was struck count as played with it (tests switch it off to compare)
+ChordTracker.onsets = true; // new sound in the partials counts as a key strike too (tests switch it off to compare)
 ChordTracker.templates = true; // template matching for clusters of neighbouring notes (tests switch it off to compare)

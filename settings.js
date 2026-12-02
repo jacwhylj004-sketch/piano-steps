@@ -5,13 +5,20 @@ const DEFAULTS = {
   helpAfter: 8, helpSound: false,
   strip: true, kbSize: 'small', kbKeys: '4', labels: true, ahead: 4.5,
   names: true, fingers: true, rhythm: true, goal: 3, rawMic: true,
+  autoTune: true, autoTuning: null, micGain: 0, // what the app has learned about the piano and the microphone
 };
 const KB_HEIGHT = { small: 92, medium: 122, large: 160 };
 
 // Puts the saved settings into effect.
 function applyOpts() {
   const o = store.data.opts;
-  Object.assign(Listen.config, { sens: o.sens, quick: o.quick, tuning: o.tuning });
+  Object.assign(Listen.config, {
+    sens: o.sens, quick: o.quick, tuning: o.tuning, follow: o.autoTune !== false,
+    auto: o.autoTune !== false && typeof o.autoTuning === 'number' ? o.autoTuning : null, gain0: o.micGain || 0,
+  });
+  // What the app finds out while listening is kept for next time.
+  Listen.onTuning = c => { o.autoTuning = c; store.save(); if (Listen.tuningListener) Listen.tuningListener(c); };
+  Listen.onGain = g => { o.micGain = g; store.save(); };
   document.documentElement.style.setProperty('--kbh', KB_HEIGHT[o.kbSize] + 'px');
   document.body.classList.toggle('nolabels', !o.labels);
 }
@@ -21,6 +28,21 @@ function keyRange(midis) {
   if (store.data.opts.kbKeys === '5') return [Math.min(36, lo), Math.max(95, hi)];
   if (store.data.opts.kbKeys === '4') return [Math.min(36, lo), Math.max(83, hi)];
   return [lo, hi];
+}
+
+// A plain-words summary of what the listener has found out, with a hint when something looks wrong.
+function listeningSummary() {
+  const s = Listen.pipe && Listen.pipe.level();
+  if (!s) return '';
+  const pct = v => Math.round(Math.min(100, Math.sqrt(v) * 220));
+  let tip;
+  if (s.tone !== null && s.tone !== undefined) tip = `A steady tone (${fullName(s.tone)}) is sounding that is not a key being played. A charger, fan or speaker can cause it. Unplug the charger or move away from it.`;
+  else if (!s.typ) tip = 'Play a few single keys so that your notes can be measured.';
+  else if (s.typ < s.gate * 4) tip = 'Your notes are quiet next to the white line. Move the tablet closer to the piano.';
+  else if (s.floor > .006) tip = 'The room is noisy. Turn off the TV or radio, or move away from a fan.';
+  else if ((Listen.config.sens || 6) >= 9) tip = 'The level looks good. Sensitivity is very high: the app now lifts quiet sound by itself, so about 6 is usually enough, and a high setting lets noise in.';
+  else tip = 'The level looks good.';
+  return `Your notes about ${pct(s.typ)}%, the room ${pct(s.floor)}%, the white line ${pct(s.gate)}%. Piano: ${tuningWords(effectiveTuning(Listen.config))}. ${tip}`;
 }
 
 // Updates are handled by the Android part of the app.
@@ -76,26 +98,39 @@ function settings(back = home) {
     if (ok) testBtn.textContent = 'Stop the test';
     return ok;
   }
-  Listen.onNote = m => { heardText.textContent = sayName(m); };
+  let lastCents = null;
+  Listen.onNote = m => { heardText.textContent = sayName(m) + (lastCents === null ? '' : ` · ${tuningWords(lastCents)}`); };
   Listen.onLevel = (rms, midi, gate, cents) => {
     const pos = v => Math.min(100, Math.sqrt(v) * 220) + '%';
     level.style.width = pos(rms); mark.style.left = pos(gate);
+    if (midi !== null && cents !== null && rms > gate) lastCents = cents;
     if (samples && midi !== null && cents !== null && rms > gate) samples.push(cents);
   };
   const tuneStatus = h('small', {}, '');
+  // What the listener has found, kept up to date while the microphone test or the playing goes on.
+  const found = h('output', {}, typeof o.autoTuning === 'number' ? tuningWords(o.autoTuning) : '–');
+  const info = h('small', { class: 'info' }, '');
+  Listen.tuningListener = c => { found.textContent = tuningWords(c); };
+  const infoTimer = setInterval(() => { info.textContent = Listen.stream ? listeningSummary() : ''; }, 700);
   async function matchTuning() {
     if (samples) return;
     if (!await test(true)) return;
     const before = o.tuning;
-    o.tuning = 0; applyOpts(); samples = [];
+    o.tuning = 0; o.autoTuning = null; Tuner.reset(); applyOpts(); samples = [];
+    Listen.config.follow = false; // the measuring is not to move the tuning while it goes on (applyOpts puts it back)
     tuneStatus.textContent = 'Play several different white keys slowly, one at a time…';
     tuneTimer = setTimeout(() => {
-      const got = samples.slice().sort((a, b) => a - b);
+      const got = samples.slice();
       samples = null;
+      // The measurements wrap round every 100 cents, so they are averaged as angles (a plain middle value is wrong for a
+      // piano close to half a semitone out, where some notes read +49 and others -49).
+      const mean = circularMean(got);
       if (got.length < 40) { o.tuning = before; tuneStatus.textContent = 'Not enough notes were heard. Try again, closer to the piano.'; }
+      else if (mean.agree < .5) { o.tuning = before; tuneStatus.textContent = 'The notes did not agree. Play single white keys, one at a time, and try again.'; }
       else {
-        o.tuning = Math.max(-50, Math.min(50, got[got.length >> 1]));
-        tuneStatus.textContent = 'Done. Your piano’s tuning has been matched.';
+        o.tuning = Math.max(-50, Math.min(50, Math.round(mean.cents)));
+        o.autoTuning = null; Tuner.reset();
+        tuneStatus.textContent = `Done. Your piano is ${tuningWords(o.tuning)}.`;
       }
       tuningBox.value = o.tuning; tuningBox.nextSibling.textContent = cents(o.tuning);
       save(); test(false);
@@ -136,12 +171,15 @@ function settings(back = home) {
       slider('sens', 'Microphone sensitivity', 'Raise it if soft notes are missed. Lower it if room noise counts as notes.', 1, 10, 1, v => `${v} of 10`),
       h('div', { class: 'tester' }, testBtn, h('div', { class: 'level gauge' }, level, mark), heardText),
       h('small', {}, 'The white line is the quietest sound that counts. Your playing should pass it; a quiet room should not.'),
+      info,
       window.AndroidAudio ? toggle('rawMic', 'Raw microphone', 'Reads the tablet microphone without automatic volume or noise removal, which blurs soft notes and chords. Turn off if listening stops working.') : null,
       choose('quick', 'Response', 'Fast names notes sooner. Careful waits a little longer to be surer.', [[true, 'Fast'], [false, 'Careful']]),
       toggle('octave', 'Accept the right note in any octave', 'The microphone can hear a note an octave out. Turn off to be strict.'),
-      slider('tuning', 'Piano tuning', 'For a piano that is a little flat or sharp.', -50, 50, 1, cents, input => { tuningBox = input; }),
+      toggle('autoTune', 'Follow my piano’s tuning', 'Many pianos sit a little flat or sharp, which makes notes sound like their neighbours. With this on, the app finds out by itself and adjusts as you play.'),
+      slider('tuning', 'Piano tuning', 'Used until the app has heard enough, or if following is off.', -50, 50, 1, cents, input => { tuningBox = input; }),
       row('Match my piano', 'Listens for 10 seconds and sets the tuning for you.', h('button', { onclick: matchTuning }, 'Start matching')),
       tuneStatus,
+      row('Tuning found by listening', o.autoTuning === null || o.autoTuning === undefined ? 'Nothing yet. It is found while you play.' : 'Kept from your last practice.', h('span', { class: 'group' }, found, h('button', { onclick: () => { o.autoTuning = null; Tuner.reset(); save(); found.textContent = '–'; } }, 'Forget'))),
       row('Learn my piano', Learn.count() ? `${Learn.count()} notes learned. The app uses them to tell chords and close notes apart.` : 'Play each key once so the app knows the sound of your piano. Best for chords.', h('button', { onclick: () => learnPiano(() => settings(back)) }, Learn.count() ? 'Learn more' : 'Start'))),
     panel('Practising',
       choose('helpAfter', 'Help when stuck', 'How long to wait before the coach appears.', [[5, '5 s'], [8, '8 s'], [15, '15 s'], [0, 'Off']]),
@@ -161,7 +199,7 @@ function settings(back = home) {
   if (here && !Updates.info) Updates.check();
 
   screen = {
-    leave() { alive = false; clearTimeout(tuneTimer); if (samples) { samples = null; applyOpts(); } Updates.listener = null; Listen.stopMic(); },
+    leave() { alive = false; clearTimeout(tuneTimer); clearInterval(infoTimer); Listen.tuningListener = null; if (samples) { samples = null; applyOpts(); } Updates.listener = null; Listen.stopMic(); },
     pause() { test(false); },
     back,
   };

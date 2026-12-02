@@ -1,13 +1,13 @@
 {
-    "build":  9,
-    "name":  "1.5.3",
+    "build":  10,
+    "name":  "1.5.4",
     "shell":  2,
-    "notes":  "Held notes are no longer let go early when they swell and dip, soft notes are heard more easily, and notes that only fade are not counted against you.",
+    "notes":  "Steadier listening: it follows your piano\u0027s tuning and the microphone volume by itself, hears soft notes played over a ringing chord, counts chord notes that were already ringing, ignores steady humming sounds, and the microphone check now says what it hears and what to fix.",
     "files":  [
                   {
                       "path":  "app.js",
-                      "sha256":  "526cd200eaa1ccb09e02220599d69ebdb6cb3dfe356a09b75208368f39a97ef7",
-                      "size":  22546
+                      "sha256":  "0f7f46c2afdb9431efa79d598fdf4b78df2bc28218b55b408284587be2d64b26",
+                      "size":  23002
                   },
                   {
                       "path":  "compare.js",
@@ -36,8 +36,8 @@
                   },
                   {
                       "path":  "listen.js",
-                      "sha256":  "d5d77fa69db6b09477123b855d204c13d64bd1e008b66b8020d778d79b4664e5",
-                      "size":  16387
+                      "sha256":  "b1fd8b063d69b2e4fa33dc2935e2829979432ff53a93feef1b93d6a808b2b65a",
+                      "size":  27348
                   },
                   {
                       "path":  "mine.js",
@@ -51,13 +51,13 @@
                   },
                   {
                       "path":  "poly.js",
-                      "sha256":  "e6b5ad4a690243c8d9bd86f12b9230ef1bf769ea8fb094fda9d26440f1b2bb3b",
-                      "size":  18154
+                      "sha256":  "bc4ccebed9ed7bf03c49e96e7762d679e2fd8403a2caf7a7aa654d81837adb5a",
+                      "size":  24234
                   },
                   {
                       "path":  "settings.js",
-                      "sha256":  "7f0130b8a061a82bd18f35316afdfc3f102b1316a6d3131e834b729e347e37d3",
-                      "size":  10359
+                      "sha256":  "be6676f8092f2f72f0110186aca10d77d548728d988042be1524ae2af60bdb43",
+                      "size":  13889
                   },
                   {
                       "path":  "sheet.js",
@@ -71,8 +71,8 @@
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "1c1344ef4af72a14e91e9fa9888a9399c2d404d1f2d00740b845dfb7ceff4131",
-                      "size":  231
+                      "sha256":  "4e6aefca7e54bba76abf9116b0734537e8996795e289e152f107377196707a60",
+                      "size":  362
                   },
                   {
                       "path":  "waterfall.js",

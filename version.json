@@ -1,6 +1,6 @@
 {
-    "build":  9,
-    "name":  "1.5.3",
+    "build":  10,
+    "name":  "1.5.4",
     "shell":  2,
-    "notes":  "Held notes are no longer let go early when they swell and dip, soft notes are heard more easily, and notes that only fade are not counted against you."
+    "notes":  "Steadier listening: it follows your piano\u0027s tuning and the microphone volume by itself, hears soft notes played over a ringing chord, counts chord notes that were already ringing, ignores steady humming sounds, and the microphone check now says what it hears and what to fix."
 }
