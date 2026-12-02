@@ -1,8 +1,8 @@
 {
-    "build":  6,
-    "name":  "1.5",
+    "build":  7,
+    "name":  "1.5.1",
     "shell":  2,
-    "notes":  "Better chord and cluster listening, a Learn my piano step in Settings, a raw microphone option in the new app file, and the song lessons start at a slower speed.",
+    "notes":  "Long held notes are no longer treated as let go when they fade, and the speed buttons now show beats a minute.",
     "files":  [
                   {
                       "path":  "app.js",
@@ -21,8 +21,8 @@
                   },
                   {
                       "path":  "falling.js",
-                      "sha256":  "b9116754459c501f6ecff45905b989791772849ed816120637613803dc2c5e0b",
-                      "size":  24709
+                      "sha256":  "77c0b842347dca74145522eac22d2a05d99641a4d091d55e7124c23710263ec8",
+                      "size":  24730
                   },
                   {
                       "path":  "index.html",
@@ -36,8 +36,8 @@
                   },
                   {
                       "path":  "listen.js",
-                      "sha256":  "bc490b76440342ee0178c5b0117147061f4d098590bfc4c310f29adf35d9c127",
-                      "size":  14134
+                      "sha256":  "52fccb651fa7d4e0afe9492eae1b42e47027e746c14e57e1e724963892ce4892",
+                      "size":  14328
                   },
                   {
                       "path":  "mine.js",
@@ -51,8 +51,8 @@
                   },
                   {
                       "path":  "poly.js",
-                      "sha256":  "b146ffadfd759321383eb3bc6403b073fa396d42d1624e01b83c0a35f7e22986",
-                      "size":  17083
+                      "sha256":  "2ca5710c4527acc3cba2b94800244f0813e9d4298ba8e16cf76b75be66a6bd66",
+                      "size":  17211
                   },
                   {
                       "path":  "settings.js",
@@ -71,8 +71,8 @@
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "7d4b09542ff0515c1eb1fd6af43f43b41aab43ed13dc8519d6d56b6d64a3d238",
-                      "size":  240
+                      "sha256":  "d77bf38636c28f6f5fef34f1f0803352ef96ac8a99a56b969679f6ab124a9b76",
+                      "size":  191
                   },
                   {
                       "path":  "waterfall.js",

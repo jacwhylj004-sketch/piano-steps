@@ -279,15 +279,16 @@ class ChordTracker {
     };
     for (const [m, h] of this.held) {
       if (t - h.at < .15) continue;
-      const quiet = rms < Math.max(.0006, Math.min(this.floor * 1.5, gate * .6));
+      const quiet = rms < Math.max(.0006, Math.min(this.floor * 1.25, gate * .3));
       const s = quiet ? 0 : h.group ? levelsOfGroups().get(m) || 0 : strength(lookFaint(), m, tuning);
-      h.level = Math.max(h.level * .975, s);
+      // The reference level follows a fading note closely, so a long note that is simply dying away is not taken as released.
+      h.level = Math.max(h.level * .955, s);
       h.gone = s < h.level * .22 ? h.gone + 1 : 0;
-      if (h.gone >= 3) {
+      if (h.gone >= 5) {
         if (h.group) {
           // Notes of a cluster are pressed and let go together, so they end when about half of them have faded.
           const alive = h.group.filter(n => this.held.has(n));
-          if (alive.filter(n => this.held.get(n).gone >= 3).length * 2 < alive.length) continue;
+          if (alive.filter(n => this.held.get(n).gone >= 5).length * 2 < alive.length) continue;
           for (const n of h.group) if (this.held.has(n)) { this.held.delete(n); if (this.onRelease) this.onRelease(n, t - .07, false); }
         } else { this.held.delete(m); if (this.onRelease) this.onRelease(m, t - .07, false); }
       }

@@ -23,7 +23,7 @@ function falling(piece, startHands, startBar) {
     return b;
   });
   const speedBtns = [.5, .75, 1].map(v => {
-    const b = h('button', { onclick: () => { speed = v; store.data.speed = v; store.save(); reset(); } }, v * 100 + '%');
+    const b = h('button', { onclick: () => { speed = v; store.data.speed = v; store.save(); reset(); } }, Math.round(piece.bpm * v) + ' bpm');
     b.dataset.v = v;
     return b;
   });

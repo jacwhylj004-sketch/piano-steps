@@ -68,9 +68,11 @@ class NoteTracker {
     if (this.sounding !== null) {
       // A held piano note fades slowly. Lifting the key makes the loudness fall away sharply.
       this.tail.push(rms); if (this.tail.length > 10) this.tail.shift();
-      const dropped = rms < Math.max(.0011, Math.min(this.floor * 1.5, gate * .6)) || (t - this.lastAt > .14 && rms < Math.max(...this.tail) * .38);
+      // A dip while the same pitch is still clearly heard is the two strings of a key beating, not a key lifted.
+      const still = midi === this.sounding && rms > gate * .5;
+      const dropped = rms < Math.max(.0011, Math.min(this.floor * 1.25, gate * .3)) || (t - this.lastAt > .14 && rms < Math.max(...this.tail) * (still ? .15 : .38));
       this.gone = dropped ? this.gone + 1 : 0;
-      if (this.gone >= 3) this.release(t - .05, false);
+      if (this.gone >= 5) this.release(t - .08, false);
     }
     const low = this.recent.length ? Math.min(...this.recent) : 0;
     // Two notes ringing together make the loudness wobble. A real key press also rises above the recent peak.
