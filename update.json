@@ -1,8 +1,8 @@
 {
-    "build":  14,
-    "name":  "1.7.2",
+    "build":  15,
+    "name":  "1.7.3",
     "shell":  2,
-    "notes":  "Smoother Wait for me: the notes no longer freeze while a note you played on time is being heard. The landing note\u0027s letter is easier to read. The frame rate readout shows more.",
+    "notes":  "Wait for me no longer counts notes from background noise when nothing is played: a note now only counts if the sound got louder or is clearly loud.",
     "files":  [
                   {
                       "path":  "ai-worker.js",
@@ -11,8 +11,8 @@
                   },
                   {
                       "path":  "ai.js",
-                      "sha256":  "118ecf783948b8e928765554c73e17e169f9b6b5e6c72299e2df9a698f5946c2",
-                      "size":  17357
+                      "sha256":  "e6c040f334cbfa330fdcc734b03e856dec8535d807cee9690269766bc66f3142",
+                      "size":  20024
                   },
                   {
                       "path":  "app.js",
@@ -81,8 +81,8 @@
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "3290b051b59c07463475d920d9518c71489293a1d788bad260c8e992f0f83931",
-                      "size":  263
+                      "sha256":  "dea187cf64d062c681dda62f9a051631db30da17637484a1fdd87481563246fe",
+                      "size":  229
                   },
                   {
                       "path":  "waterfall.js",

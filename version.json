@@ -1,6 +1,6 @@
 {
-    "build":  14,
-    "name":  "1.7.2",
+    "build":  15,
+    "name":  "1.7.3",
     "shell":  2,
-    "notes":  "Smoother Wait for me: the notes no longer freeze while a note you played on time is being heard. The landing note\u0027s letter is easier to read. The frame rate readout shows more."
+    "notes":  "Wait for me no longer counts notes from background noise when nothing is played: a note now only counts if the sound got louder or is clearly loud."
 }

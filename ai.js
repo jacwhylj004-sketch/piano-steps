@@ -24,6 +24,12 @@ const AI_REST = .5, AI_APART = .08;
 // A last guard: if, while the model is listening, this many of the latest frames drawn took longer than AI_STUTTER_MS, the
 // model is stopped and the standard listening takes over.
 const AI_STUTTER_FRAMES = 120, AI_STUTTER_MS = 50, AI_STUTTER_MOST = 30;
+// The model turns up the volume of whatever it is given, so in a room's hiss it "hears" notes, readily the ones the screen is
+// waiting for. So a note only counts if the sound is as loud as a note must be (as for the standard listening) and either
+// something was struck there (the sound is AI_RISE times louder than just before, or AI_ABOVE times the quietest of the last
+// second and a half) or it is plainly loud (AI_PLAIN times the level a note must reach). Chosen from tests: hiss stays at one
+// level, while every real note tried passed one of these.
+const AI_RISE = 1.25, AI_ABOVE = 2, AI_PLAIN = 6;
 const AI_RUMBLE = 36;                        // notes below this (C2) need more proof unless the screen expects them
 const AI_OVERTONE = [12, 19, 24, 28, 31, 34, 36]; // semitones above a note where its overtones are (octave, twelfth, ...)
 const aiClamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -117,6 +123,34 @@ class AiSession {
     this.activeAt = -9; this.doneTo = -9;
     this.sounding = new Map(); this.lastOn = new Map(); this.recent = []; this.sets = []; this.setKey = '';
     this.runs = 0;
+    this.levels = []; // how loud it has been lately, as a multiple of the level a note must reach: [{ t, r }]
+  }
+  // Whether a key can have been struck at time t, going by how loud the sound was then (see AI_RISE).
+  struck(t) {
+    // the loudest it was just after t, as a multiple of the level a note must reach
+    let level = -1;
+    for (const l of this.levels) if (l.t >= t - .03 && l.t <= t + .09) level = Math.max(level, l.r);
+    if (level < 0) return true; // not measured
+    if (level < 1) return false;
+    if (level >= AI_PLAIN) return true;
+    const s = this.shape(t);
+    return (s.dip > 0 && s.peak >= s.dip * AI_RISE) || (s.quiet > 0 && s.peak >= s.quiet * AI_ABOVE);
+  }
+  // From the sound itself: the loudest just after a time (peak), the quietest just before it (dip) and the quietest in the
+  // second and a half before it (quiet). 0 where nothing was recorded.
+  shape(t) {
+    const r = this.ring, L = r.length, size = Math.round(this.rate * .02), step = size >> 1;
+    const newest = Math.round((this.lastT - t) * this.rate); // how many samples back the time t is
+    let peak = 0, dip = Infinity, quiet = Infinity;
+    for (let back = Math.min(L - size, newest + Math.round(this.rate * 1.5)); back >= Math.max(0, newest - Math.round(this.rate * .09)); back -= step) {
+      let i = (this.w - back - size + 2 * L) % L, e = 0;
+      for (let k = 0; k < size; k++) { e += r[i] * r[i]; if (++i === L) i = 0; }
+      if (!e) continue; // nothing was recorded here
+      const v = Math.sqrt(e / size), at = (newest - back) / this.rate; // when this stretch of 20 ms is, from t
+      if (at >= -.03) peak = Math.max(peak, v);
+      else { quiet = Math.min(quiet, v); if (at >= -.15) dip = Math.min(dip, v); }
+    }
+    return { peak, dip: dip === Infinity ? 0 : dip, quiet: quiet === Infinity ? 0 : quiet };
   }
   // True when notes are coming from the model, so that the standard listening can keep quiet.
   live() { return !this.stopped && this.isReady(); }
@@ -164,6 +198,8 @@ class AiSession {
       this.lastT = t;
     }
     if (rms > gate * .5) this.activeAt = t;
+    this.levels.push({ t, r: rms / gate });
+    while (t - this.levels[0].t > 4) this.levels.shift();
     const L = this.listen, key = L.expect.join() + '|' + L.first.join() + '|' + L.ringing.join();
     if (key !== this.setKey) {
       this.setKey = key;
@@ -238,6 +274,8 @@ class AiSession {
         else accept = o >= tOther;
       }
       if (!accept) continue;
+      // Nothing was struck if the sound did not get louder here.
+      if (!this.noRise && !this.struck(t)) continue;
       const prev = this.lastOn.get(m);
       if (prev !== undefined && t - prev < .09) continue;
       // The same key again while it still sounds, or soon after it seemed to end (a note's strength dips and returns), needs a
