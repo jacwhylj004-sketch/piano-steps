@@ -1,6 +1,7 @@
 'use strict';
 // The falling-notes screen, with the sheet music along the top.
 // Watch plays it. Wait for me follows the player and only stops if they do. Play along keeps going and marks the take.
+const WAIT_GRACE = .3; // seconds the music in Wait for me runs on past a note before stopping for it
 function falling(piece, startHands, startBar) {
   const opts = store.data.opts;
   let hands = startHands || (piece.parts.R ? ['R'] : ['L']);
@@ -11,6 +12,8 @@ function falling(piece, startHands, startBar) {
   let stuckBeat = null, stuckSince = 0, wrongHere = 0, helpLevel = 0, lastWrong = null, loop = null, trouble = {};
   let notes = [], take = [], kb = null, slips = 0, unheard = 0, combo = 0, pending = null, deafUntil = 0, token = 0;
   let reached = -99, lastHit = { midi: null, at: 0 };
+  // The longest waits between frames lately (for the frame rate readout), and how full each moving bar is.
+  let fpsWorst = 0, fpsWorsts = [], barAt = new Map();
   // The note being held, and a moment during which a rejected key press is not counted twice.
   let holding = null, ignoreUntil = 0;
   // Long notes that must keep sounding while others are played, and a chord that is only partly heard.
@@ -113,6 +116,14 @@ function falling(piece, startHands, startBar) {
     });
   }
 
+  // Fills a moving bar to a share from 0 to 1, only when it has visibly changed.
+  function fill(bar, share) {
+    const to = Math.max(0, Math.min(1, share)).toFixed(3), was = barAt.get(bar);
+    if (was === to || (was !== undefined && Math.abs(to - was) < .002)) return;
+    barAt.set(bar, to);
+    bar.style.transform = `scaleX(${to})`;
+  }
+
   function reset() {
     token++; running = false; paused = false; Sound.stop(); Listen.stopRecording(); Listen.stopMic();
     modeBtns.forEach(b => b.classList.toggle('on', b.dataset.id === mode));
@@ -128,7 +139,7 @@ function falling(piece, startHands, startBar) {
     Listen.poly = needsChords(piece, hands);
     now = -piece.time[0]; take = []; slips = 0; unheard = 0; combo = 0; pending = null; reached = -99;
     loop = null; trouble = {}; deafUntil = 0; Listen.expect = []; calm(null);
-    hearing.textContent = 'Mic off'; meter.style.width = '0'; praise.textContent = '';
+    hearing.textContent = 'Mic off'; fill(meter, 0); fill(progress, 0); praise.textContent = '';
     startBtn.textContent = '▶ Start';
     big.textContent = '';
     message.textContent = {
@@ -168,12 +179,18 @@ function falling(piece, startHands, startBar) {
     if (running && !paused && Listen.ai && Listen.ai.live() && Ai.frameTook(time - previous)) {
       toast('The screen was stuttering, so smart note recognition is off until the app is opened again.');
     }
+    if (opts.fps && time - previous < 3000) fpsWorst = Math.max(fpsWorst, time - previous);
     previous = time;
     // If the strip's width has changed (the tablet was turned), draw it again.
     if (++tickCount % 60 === 0 && opts.strip && strip.clientWidth && Math.abs(strip.clientWidth - stripView) > 2) drawStrip();
     if (opts.fps) {
       fpsFrames++;
-      if (time - fpsAt >= 500) { fpsTag.textContent = Math.round(fpsFrames * 1000 / (time - fpsAt)) + ' frames a second'; fpsFrames = 0; fpsAt = time; }
+      if (time - fpsAt >= 500) {
+        fpsWorsts.push(fpsWorst); if (fpsWorsts.length > 6) fpsWorsts.shift();
+        const model = mode === 'watch' || !Listen.ai ? '' : Listen.ai.live() ? ` · note model ${Ai.speed()} ms` : ' · note model not in use';
+        fpsTag.textContent = `${Math.round(fpsFrames * 1000 / (time - fpsAt))} frames a second · longest gap ${Math.round(Math.max(...fpsWorsts))} ms${model}`;
+        fpsFrames = 0; fpsAt = time; fpsWorst = 0;
+      }
     }
     if (running && !paused) advance(dt);
     if (running && !paused && mode === 'wait') watchForTrouble();
@@ -212,8 +229,7 @@ function falling(piece, startHands, startBar) {
       const down = running && !paused && pedalDownAt(now);
       if (down !== pedalOn) { pedalOn = down; pedalTag.classList.toggle('down', down); }
     }
-    const bar = Math.max(0, Math.min(100, now / endBeat * 100)).toFixed(1) + '%';
-    if (bar !== progress.style.width) progress.style.width = bar;
+    fill(progress, now / endBeat);
   }
   // Whether the demonstration's sustain pedal is down at this beat.
   function pedalDownAt(beat) {
@@ -226,15 +242,17 @@ function falling(piece, startHands, startBar) {
     let step = dt / spb();
     if (mode === 'wait') {
       pending = nextNote();
-      // A player who is a little ahead of the music pulls it along with them.
-      if (reached > now) step = Math.max(step, (reached - now) * Math.min(1, dt * 10));
+      // A player who is a little ahead of the music pulls it along with them, by speeding it up rather than jumping.
+      if (reached > now) step += (reached - now) * Math.min(1, dt * 4);
     }
     now += step;
     big.textContent = now < 0 && reached < -50 ? Math.floor(now + piece.time[0]) + 1 : '';
     if (mode === 'wait') {
       if (holding && Listen.now() - holding.start >= holding.need) held();
       if (pending && now >= pending.beat) {
-        now = pending.beat;
+        // The app hears of a note a moment after it is struck. So the music runs on a little past the keys before it
+        // stops, and a note played on time does not make the falling notes stand still.
+        now = Math.min(now, pending.beat + graceBeats());
         if (stuckBeat !== pending.beat) calm(pending.beat);
         if (holding) stuckSince = Listen.now();
         // Only prompt once the player has actually paused here.
@@ -256,6 +274,12 @@ function falling(piece, startHands, startBar) {
     const done = mode === 'wait' ? mine().every(n => n.state === 'good') && now >= last.beat + Math.min(1, last.dur) && !holding
       : now >= last.beat + last.dur + (mode === 'play' ? 1 : 0);
     if (done) finish();
+  }
+
+  // How far past the wanted note the music may run: WAIT_GRACE seconds, but never so far that a short note has gone.
+  function graceBeats() {
+    const due = dueAt(pending.beat);
+    return due.length ? Math.min(WAIT_GRACE / spb(), .6 * Math.min(...due.map(n => n.dur))) : 0;
   }
 
   // Forgets the trouble with the last note, ready for the next one.
@@ -329,7 +353,7 @@ function falling(piece, startHands, startBar) {
   function paintHold() {
     holdBox.hidden = !holding || !running;
     if (holdBox.hidden) return;
-    holdFill.style.width = Math.min(100, 100 * (Listen.now() - holding.start) / holding.need) + '%';
+    fill(holdFill, (Listen.now() - holding.start) / holding.need);
   }
   function held() {
     const done = holding;
@@ -493,7 +517,9 @@ function falling(piece, startHands, startBar) {
 
   Listen.onNote = heard;
   Listen.onRelease = lifted;
-  Listen.onLevel = rms => { meter.style.width = Math.min(100, Math.sqrt(rms) * 220) + '%'; };
+  // The loudness bar is read by eye, so about 15 changes a second are plenty (the sound is read about 60 times a second).
+  let meterAt = 0;
+  Listen.onLevel = rms => { const t = performance.now(); if (t - meterAt > 66) { meterAt = t; fill(meter, Math.sqrt(rms) * 2.2); } };
   reset();
   // Arriving from a marked take: go straight to repeating the bar with the mistake.
   if (startBar !== undefined) { mode = 'wait'; reset(); startPause().then(() => { if (running) startLoop(startBar); }); }

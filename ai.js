@@ -17,9 +17,10 @@ const AI_RATE = 22050, AI_SAMPLES = 43844, AI_HOP = 256, AI_FRAMES = 172, AI_KEY
 //   flatExtra: more sound is looked at when the piano is more than 15 cents from standard pitch, whose notes are less certain
 const AI_TUNE = { margin: .09, flatExtra: .05, exp: .35, other: .55, again: .7, sus: .3 };
 const AI_SLOW = 350;                          // if the model takes longer than this (ms) per look, it is not used
-// The model shares the graphics chip with the screen. When a look takes long, the next one is not started until half as long
-// again has passed, so that there is room to draw the falling notes.
-const AI_REST = .5, AI_REST_FROM = 40;
+// The model shares the graphics chip with the screen, so it is never run back to back: a look is not started until half as
+// long again as a look takes has passed since the last one began, and never less than AI_APART seconds, so that there is
+// room to draw the falling notes.
+const AI_REST = .5, AI_APART = .08;
 // A last guard: if, while the model is listening, this many of the latest frames drawn took longer than AI_STUTTER_MS, the
 // model is stopped and the standard listening takes over.
 const AI_STUTTER_FRAMES = 120, AI_STUTTER_MS = 50, AI_STUTTER_MOST = 30;
@@ -112,6 +113,7 @@ class AiSession {
     this.isReady = opt.ready || (() => Ai.state === 'ready' && Ai.enabled());
     this.ring = new Float32Array(Math.ceil(rate * 4)); this.w = 0; this.lastT = null;
     this.busy = false; this.stopped = false; this.margin = AI_TUNE.margin; this.startedAt = -9;
+    this.apart = opt.apart === undefined ? AI_APART : opt.apart;
     this.activeAt = -9; this.doneTo = -9;
     this.sounding = new Map(); this.lastOn = new Map(); this.recent = []; this.sets = []; this.setKey = '';
     this.runs = 0;
@@ -171,8 +173,7 @@ class AiSession {
     // Quiet for a while: whatever was still sounding has ended.
     if (this.sounding.size && t - this.activeAt > 1.2) for (const m of [...this.sounding.keys()]) this.endNote(m, this.activeAt, false);
     if (this.busy || this.hold || !this.live()) return null;
-    const took = Ai.speed();
-    if (took > AI_REST_FROM && t - this.startedAt < took * (1 + AI_REST) / 1000) return null;
+    if (t - this.startedAt < Math.max(this.apart, Ai.speed() * (1 + AI_REST) / 1000)) return null;
     this.margin = AI_TUNE.margin + (Math.abs(tuning) > 15 ? AI_TUNE.flatExtra : 0);
     // Look again while there is sound that has not been looked at, and a little after it (for notes ending).
     if (t - this.margin > this.doneTo + .016 && this.doneTo < this.activeAt + .35) return this.start(t, tuning);

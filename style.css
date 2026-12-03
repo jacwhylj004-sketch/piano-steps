@@ -135,6 +135,8 @@ h3{font-size:16px;margin:16px 0 8px;color:var(--dim)}
 .hold[hidden]{display:none}
 .hold .level{height:14px;margin-top:4px;border:1px solid #4fffa866}
 .hold .level i{background:#4fffa8}
+/* The bars that move all the time while playing are stretched, not resized: that costs no new layout of the page. */
+.level.thin i,.hold .level i,.ear .level i{width:100%;transform-origin:left;transform:scaleX(0);will-change:transform}
 .teach{margin-bottom:10px;border-color:#5b8cff66}
 .about{padding-top:8px}
 .card:disabled{opacity:.45}

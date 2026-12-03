@@ -1,6 +1,6 @@
 {
-    "build":  13,
-    "name":  "1.7.1",
+    "build":  14,
+    "name":  "1.7.2",
     "shell":  2,
-    "notes":  "Fixes the lag in Wait for me and Play along: note recognition now runs on its own thread. The help box no longer covers the note you need."
+    "notes":  "Smoother Wait for me: the notes no longer freeze while a note you played on time is being heard. The landing note\u0027s letter is easier to read. The frame rate readout shows more."
 }

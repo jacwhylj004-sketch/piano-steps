@@ -24,10 +24,16 @@ class Waterfall {
     this.playing = true; this.bar = 0; this.ahead = 4.5;
     this.w = 0; this.h = 0; this.d = 1; this.kb = null; this.cols = new Map(); this.guides = [];
     this.back = null; this.fills = null; this.hit = null; this.beams = {}; this.seen = [];
+    // The canvas's size on the page is noted when it changes. Asking for it every frame can make the page lay itself out again.
+    this.box = null;
+    if (window.ResizeObserver) new ResizeObserver(() => { this.box = null; }).observe(canvas);
+    this.watched = !!window.ResizeObserver;
   }
   // Fits the canvas to the screen's own pixels and, when its size changes, makes the parts that are drawn again and again.
   size() {
-    const r = this.c.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2.5);
+    let r = this.watched && this.box;
+    if (!r) { r = this.c.getBoundingClientRect(); if (r.width && r.height) this.box = { width: r.width, height: r.height }; }
+    const d = Math.min(window.devicePixelRatio || 1, 2.5);
     const w = Math.round(r.width * d), h = Math.round(r.height * d);
     if (this.c.width !== w || this.c.height !== h) { this.c.width = w; this.c.height = h; this.w = 0; }
     this.g.setTransform(d, 0, 0, d, 0, 0);
@@ -127,8 +133,10 @@ class Waterfall {
       g.fillStyle = '#ffffff66';
       g.beginPath(); g.roundRect(s.x + 3, s.top + 3, s.bw - 6, 4, 2); g.fill();
       g.fillStyle = '#0b0b10';
-      if (s.len > 22) g.fillText(noteName(n.midi), s.x + s.bw / 2, s.bottom - 7);
-      if (n.finger && s.len > 40) g.fillText(n.finger, s.x + s.bw / 2, s.bottom - 23);
+      // the name stays on screen while the note is landing in the keys
+      const foot = Math.min(s.bottom, h);
+      if (s.len > 22 && foot - s.top > 14) g.fillText(noteName(n.midi), s.x + s.bw / 2, foot - 7);
+      if (n.finger && s.len > 40 && foot - s.top > 30) g.fillText(n.finger, s.x + s.bw / 2, foot - 23);
       if (s.playing && this.playing) this.burst(kb, n.midi, (ok ? FALL_COLOURS.ok : FALL_COLOURS[n.hand])[2], 60 * dt);
     }
 
@@ -161,5 +169,16 @@ class Waterfall {
       return true;
     });
     g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    // The name of a note that is landing is written again on a dark label, on top of the light that would wash it out.
+    for (const s of seen) {
+      if (!s.playing) continue;
+      const x = s.x + s.bw / 2, foot = Math.min(s.bottom, h), name = noteName(s.n.midi);
+      if (foot - s.top < 14) continue;
+      const wide = Math.max(18, g.measureText(name).width + 10);
+      g.fillStyle = '#000c';
+      g.beginPath(); g.roundRect(x - wide / 2, foot - 20, wide, 17, 5); g.fill();
+      g.fillStyle = '#fff';
+      g.fillText(name, x, foot - 7);
+    }
   }
 }

@@ -214,7 +214,7 @@ function settings(back = home) {
       choose('goal', 'Daily goal', 'Practice runs a day.', [[1, '1'], [3, '3'], [5, '5'], [10, '10']])),
     panel('Screen',
       row('Screen speed', 'How many frames a second the screen is showing right now. The Tab S10 FE can show 90.', fpsOut),
-      toggle('fps', 'Show the frame rate', 'A small counter on the falling-notes screen.'),
+      toggle('fps', 'Show the frame rate', 'A small readout on the falling-notes screen: frames a second, the longest gap between two frames, and how long the note model takes.'),
       toggle('strip', 'Sheet music above falling notes'),
       choose('kbSize', 'Keyboard height', null, [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']]),
       choose('kbKeys', 'Keys shown', 'More octaves make narrower keys.', [['fit', 'Fit the piece'], ['4', '4 octaves'], ['5', '5 octaves']]),

@@ -12,6 +12,9 @@ let model = null;
     const t0 = performance.now();
     importScripts('vendor/tf.min.js');
     try { await tf.setBackend('webgl'); await tf.ready(); } catch (e) { await tf.setBackend('cpu'); await tf.ready(); }
+    // The screen is drawn by the same graphics chip. Handing the work over a step at a time, not all at once, lets frames
+    // be drawn in between.
+    if (tf.getBackend() === 'webgl') tf.env().set('WEBGL_FLUSH_THRESHOLD', 1);
     model = await tf.loadGraphModel('vendor/pitch-model.json');
     // The first run builds the graphics programs, which takes a while: do it now, with silence.
     const x = tf.zeros([1, SAMPLES, 1]), out = model.execute(x, ['Identity_1', 'Identity_2']);
