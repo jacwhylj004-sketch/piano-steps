@@ -1,5 +1,5 @@
 'use strict';
-// Note recognition by an AI model: Spotify's Basic Pitch (Apache 2.0), run with TensorFlow.js in a frame (ai.html). It was
+// Note recognition by an AI model: Spotify's Basic Pitch (Apache 2.0), run with TensorFlow.js on its own thread (ai-worker.js). It was
 // trained on recordings of real instruments and hears chords, fast notes and the sustain pedal far better than the hand-made
 // listening in listen.js and poly.js. The music still helps: notes the screen is waiting for need less proof than others,
 // and a sound that is only an overtone of a note being played is ignored.
@@ -16,7 +16,13 @@ const AI_RATE = 22050, AI_SAMPLES = 43844, AI_HOP = 256, AI_FRAMES = 172, AI_KEY
 //   sus: how strongly the key must keep sounding after its strike (a smear onto a neighbour of a played note does not)
 //   flatExtra: more sound is looked at when the piano is more than 15 cents from standard pitch, whose notes are less certain
 const AI_TUNE = { margin: .09, flatExtra: .05, exp: .35, other: .55, again: .7, sus: .3 };
-const AI_SLOW = 700;                          // if the model takes longer than this (ms) per look, it is not used
+const AI_SLOW = 350;                          // if the model takes longer than this (ms) per look, it is not used
+// The model shares the graphics chip with the screen. When a look takes long, the next one is not started until half as long
+// again has passed, so that there is room to draw the falling notes.
+const AI_REST = .5, AI_REST_FROM = 40;
+// A last guard: if, while the model is listening, this many of the latest frames drawn took longer than AI_STUTTER_MS, the
+// model is stopped and the standard listening takes over.
+const AI_STUTTER_FRAMES = 120, AI_STUTTER_MS = 50, AI_STUTTER_MOST = 30;
 const AI_RUMBLE = 36;                        // notes below this (C2) need more proof unless the screen expects them
 const AI_OVERTONE = [12, 19, 24, 28, 31, 34, 36]; // semitones above a note where its overtones are (octave, twelfth, ...)
 const aiClamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -24,40 +30,57 @@ const aiClamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const Ai = {
   state: 'idle',  // idle, loading, ready, failed
   note: '',       // why it is not ready, in plain words
-  backend: '', loadMs: 0, times: [],
-  frame: null, loading: null, waiting: new Map(), nextId: 1,
+  backend: '', loadMs: 0, times: [], gaps: [],
+  worker: null, loading: null, waiting: new Map(), nextId: 1,
   enabled: () => store.data.opts.ai !== false,
   // Starts the model (once). Resolves true when it is ready.
   load() {
     if (this.loading) return this.loading;
     this.state = 'loading'; this.note = 'The note model is loading.';
     this.loading = new Promise(resolve => {
-      const f = document.createElement('iframe');
-      f.src = 'ai.html'; f.setAttribute('aria-hidden', 'true');
-      f.style.cssText = 'position:fixed;width:1px;height:1px;left:-9px;top:-9px;border:0;visibility:hidden';
-      const fail = msg => { this.state = 'failed'; this.note = msg; resolve(false); };
+      const fail = msg => { clearTimeout(timer); this.giveUp(msg); resolve(false); };
       const timer = setTimeout(() => { if (this.state === 'loading') fail('The note model took too long to start.'); }, 45000);
-      window.addEventListener('message', e => {
-        if (e.source !== f.contentWindow) return;
+      let w;
+      try { w = new Worker('ai-worker.js'); } catch (e) { fail('The note model could not start: ' + e.message); return; }
+      w.onerror = e => { if (this.state === 'loading') fail('The note model could not start' + (e.message ? ': ' + e.message : '.')); };
+      w.onmessage = e => {
         const d = e.data || {};
         if (d.type === 'ready') {
           clearTimeout(timer); this.backend = d.backend; this.loadMs = d.ms;
           // Without the graphics chip it is far too slow to follow playing.
           if (d.backend !== 'webgl') fail('This tablet cannot run the note model quickly enough, so the standard listening is used.');
           else { this.state = 'ready'; this.note = ''; resolve(true); }
-        } else if (d.type === 'error' && !d.id) { clearTimeout(timer); fail('The note model could not start: ' + d.message); }
+        } else if (d.type === 'error' && !d.id) fail('The note model could not start: ' + d.message);
         else if (d.id && this.waiting.has(d.id)) {
-          const w = this.waiting.get(d.id); this.waiting.delete(d.id);
+          const q = this.waiting.get(d.id); this.waiting.delete(d.id);
           if (d.type === 'done') {
-            this.times.push(d.ms); if (this.times.length > 30) this.times.shift(); w.res(d);
+            this.times.push(d.ms); if (this.times.length > 30) this.times.shift(); q.res(d);
             // Too slow to keep up with playing: the standard listening takes over again.
-            if (this.times.length >= 8 && this.speed() > AI_SLOW && this.state === 'ready') { this.state = 'failed'; this.note = 'The note model is too slow on this tablet to follow playing, so the standard listening is used.'; }
-          } else w.rej(new Error(d.message));
+            if (this.times.length >= 8 && this.speed() > AI_SLOW && this.state === 'ready') this.giveUp('The note model is too slow on this tablet to follow playing, so the standard listening is used.');
+          } else q.rej(new Error(d.message));
         }
-      });
-      this.frame = f; document.body.appendChild(f);
+      };
+      this.worker = w;
     });
     return this.loading;
+  },
+  // Stops the model for as long as the app stays open, and says why. The standard listening is used from then on.
+  giveUp(why) {
+    this.state = 'failed'; this.note = why; this.gaps.length = 0;
+    if (this.worker) { this.worker.terminate(); this.worker = null; }
+    for (const q of this.waiting.values()) q.rej(new Error(why));
+    this.waiting.clear();
+  },
+  // The falling-notes screen reports the time (ms) between the frames it draws while the model is listening. Returns true when
+  // the model has just been stopped because the screen was stuttering.
+  frameTook(ms) {
+    // A very long gap is the app having been put aside, not a slow frame.
+    if (this.state !== 'ready' || ms > 3000) return false;
+    this.gaps.push(ms > AI_STUTTER_MS);
+    if (this.gaps.length > AI_STUTTER_FRAMES) this.gaps.shift();
+    if (this.gaps.filter(Boolean).length < AI_STUTTER_MOST) return false;
+    this.giveUp('The screen stuttered while the note model was running, so the standard listening is used until the app is opened again.');
+    return true;
   },
   // The state in plain words, for the settings page.
   statusText() {
@@ -73,7 +96,8 @@ const Ai = {
     return new Promise((res, rej) => {
       const id = this.nextId++, timer = setTimeout(() => { this.waiting.delete(id); rej(new Error('The note model did not answer.')); }, 4000);
       this.waiting.set(id, { res: d => { clearTimeout(timer); res(d); }, rej: e => { clearTimeout(timer); rej(e); } });
-      this.frame.contentWindow.postMessage({ type: 'run', id, buf }, '*', [buf.buffer]);
+      if (!this.worker) { this.waiting.delete(id); clearTimeout(timer); rej(new Error('The note model is not running.')); return; }
+      this.worker.postMessage({ type: 'run', id, buf }, [buf.buffer]);
     });
   },
   // listen: the Listen object (the notes the screen waits for come from it). emit(midi, seconds) and lift(midi, seconds, cut, sure)
@@ -87,7 +111,7 @@ class AiSession {
     this.runner = opt.runner || (b => Ai.run(b));
     this.isReady = opt.ready || (() => Ai.state === 'ready' && Ai.enabled());
     this.ring = new Float32Array(Math.ceil(rate * 4)); this.w = 0; this.lastT = null;
-    this.busy = false; this.stopped = false; this.margin = AI_TUNE.margin;
+    this.busy = false; this.stopped = false; this.margin = AI_TUNE.margin; this.startedAt = -9;
     this.activeAt = -9; this.doneTo = -9;
     this.sounding = new Map(); this.lastOn = new Map(); this.recent = []; this.sets = []; this.setKey = '';
     this.runs = 0;
@@ -147,13 +171,15 @@ class AiSession {
     // Quiet for a while: whatever was still sounding has ended.
     if (this.sounding.size && t - this.activeAt > 1.2) for (const m of [...this.sounding.keys()]) this.endNote(m, this.activeAt, false);
     if (this.busy || this.hold || !this.live()) return null;
+    const took = Ai.speed();
+    if (took > AI_REST_FROM && t - this.startedAt < took * (1 + AI_REST) / 1000) return null;
     this.margin = AI_TUNE.margin + (Math.abs(tuning) > 15 ? AI_TUNE.flatExtra : 0);
     // Look again while there is sound that has not been looked at, and a little after it (for notes ending).
     if (t - this.margin > this.doneTo + .016 && this.doneTo < this.activeAt + .35) return this.start(t, tuning);
     return null;
   }
   async start(t, tuning) {
-    this.busy = true;
+    this.busy = true; this.startedAt = t;
     try {
       // A piano that is flat or sharp is played to the model sped up or slowed down by the same amount, so that its notes fall
       // where the model expects them.

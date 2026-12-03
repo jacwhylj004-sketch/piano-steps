@@ -164,6 +164,10 @@ function falling(piece, startHands, startBar) {
   function tick(time) {
     frame = requestAnimationFrame(tick);
     const dt = Math.max(0, Math.min(1, (time - previous) / 1000));
+    // A screen that stutters while the note model listens is no use to play from: the model is then given up.
+    if (running && !paused && Listen.ai && Listen.ai.live() && Ai.frameTook(time - previous)) {
+      toast('The screen was stuttering, so smart note recognition is off until the app is opened again.');
+    }
     previous = time;
     // If the strip's width has changed (the tablet was turned), draw it again.
     if (++tickCount % 60 === 0 && opts.strip && strip.clientWidth && Math.abs(strip.clientWidth - stripView) > 2) drawStrip();
@@ -288,6 +292,9 @@ function falling(piece, startHands, startBar) {
         rules().skip ? h('button', { onclick: skip }, 'Skip note') : null),
     ];
     coach.replaceChildren(...parts.filter(Boolean));
+    // The box goes on the other side of the screen from the wanted keys, so that it never covers the note to be played.
+    const middle = dueAt(pending.beat).reduce((sum, x) => { const k = kb.keys.get(x.midi); return sum + (k ? parseFloat(k.style.left) + parseFloat(k.style.width) / 2 : 50); }, 0) / dueAt(pending.beat).length;
+    coach.classList.toggle('onleft', middle > 50);
     coach.hidden = false;
   }
   function skip() {

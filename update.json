@@ -1,23 +1,18 @@
 {
-    "build":  12,
-    "name":  "1.7",
+    "build":  13,
+    "name":  "1.7.1",
     "shell":  2,
-    "notes":  "The song now uses the sustain pedal and sounds fuller. Smoother, sharper falling notes made for a 90 Hz screen, with a screen speed readout in Settings.",
+    "notes":  "Fixes the lag in Wait for me and Play along: note recognition now runs on its own thread. The help box no longer covers the note you need.",
     "files":  [
                   {
-                      "path":  "ai-frame.js",
-                      "sha256":  "939f981f1a70c2e8faa54e7d1b2e3652c95bd198ec58a432467ab51c9b53003b",
-                      "size":  1801
-                  },
-                  {
-                      "path":  "ai.html",
-                      "sha256":  "22adde459cd20427b1016615e90dfbc4ab3feb224fe5d9d41843d2c1ca735563",
-                      "size":  421
+                      "path":  "ai-worker.js",
+                      "sha256":  "a1b02bd80895787de3a987388cb48e0382ad2fd0a8bd14789969bbcebc0ed5f2",
+                      "size":  1969
                   },
                   {
                       "path":  "ai.js",
-                      "sha256":  "f2a2887454b39aa5609802f401dda4fc7bc8301219d6654caa0fe26f6862505c",
-                      "size":  15489
+                      "sha256":  "3430d8c116fcf90f917faa3b0bafd87c665ac2312bab4dda55c468cb369af446",
+                      "size":  17234
                   },
                   {
                       "path":  "app.js",
@@ -36,8 +31,8 @@
                   },
                   {
                       "path":  "falling.js",
-                      "sha256":  "d9995bada7e90c780b8c2ae2dad9541ace04573961243952d51abea81fb384fa",
-                      "size":  27794
+                      "sha256":  "511550b586d094d5397eb2183ae07eae65b571b979c3c8f246ebb0493eecd57b",
+                      "size":  28495
                   },
                   {
                       "path":  "index.html",
@@ -81,13 +76,13 @@
                   },
                   {
                       "path":  "style.css",
-                      "sha256":  "63a7d58b133b54fba57d69330846678b36e1676316dd5fd05b761ad79aa1d26f",
-                      "size":  10942
+                      "sha256":  "88458519501d7edd39a35800267d9c18c63cfc9f0d62172319ea5115e5185779",
+                      "size":  10978
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "0c326c998da775893b587a26f590ff1170f0d1a9f44a720fcde324aa07cdf8ff",
-                      "size":  232
+                      "sha256":  "8927b49dad4ce8ef8b00d0a9c3e6c16d124f210836cf75316487f322cabee276",
+                      "size":  220
                   },
                   {
                       "path":  "waterfall.js",

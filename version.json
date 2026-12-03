@@ -1,6 +1,6 @@
 {
-    "build":  12,
-    "name":  "1.7",
+    "build":  13,
+    "name":  "1.7.1",
     "shell":  2,
-    "notes":  "The song now uses the sustain pedal and sounds fuller. Smoother, sharper falling notes made for a 90 Hz screen, with a screen speed readout in Settings."
+    "notes":  "Fixes the lag in Wait for me and Play along: note recognition now runs on its own thread. The help box no longer covers the note you need."
 }
