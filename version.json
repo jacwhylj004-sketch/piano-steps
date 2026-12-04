@@ -1,6 +1,6 @@
 {
-    "build":  17,
-    "name":  "1.7.5",
+    "build":  18,
+    "name":  "1.7.6",
     "shell":  2,
-    "notes":  "The AI now works on the tablet\u0027s main processor instead of the graphics chip, to fix the low frame rate. What it hears is unchanged."
+    "notes":  "Held notes now last while the key is down: the app checks the sound at the key\u0027s pitch to tell when it is let go, instead of the AI\u0027s guess."
 }

@@ -1,8 +1,8 @@
 {
-    "build":  17,
-    "name":  "1.7.5",
+    "build":  18,
+    "name":  "1.7.6",
     "shell":  2,
-    "notes":  "The AI now works on the tablet\u0027s main processor instead of the graphics chip, to fix the low frame rate. What it hears is unchanged.",
+    "notes":  "Held notes now last while the key is down: the app checks the sound at the key\u0027s pitch to tell when it is let go, instead of the AI\u0027s guess.",
     "files":  [
                   {
                       "path":  "ai-worker.js",
@@ -11,8 +11,8 @@
                   },
                   {
                       "path":  "ai.js",
-                      "sha256":  "3109e89af3e05adf480e33451662bd7841fa387871ac7b604532f1dd9e480a08",
-                      "size":  22996
+                      "sha256":  "6f7fa1ce9ce9122bba719b8cab3d9bde9b843c4cd98b8a39526db121d21f813a",
+                      "size":  28673
                   },
                   {
                       "path":  "app.js",
@@ -91,8 +91,8 @@
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "39b22abe377383328a27d13119091f1d15b3ead6c511585780a3cec69853f25f",
-                      "size":  219
+                      "sha256":  "a590f2ef15f1236751412b9c097f0b1e5e012c6b179d98d1ede7c36879cd4d77",
+                      "size":  232
                   },
                   {
                       "path":  "waterfall.js",
