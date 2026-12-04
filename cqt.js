@@ -2,7 +2,8 @@
 // The first stage of the note model (Spotify's Basic Pitch), done on the tablet's processor instead of its graphics chip.
 // The model begins by turning the sound into a "constant-Q transform": how strong each of 309 pitches (three to a piano key)
 // is in each frame of 256 samples. That stage is fixed arithmetic, not learned, yet it was about two thirds of the model's
-// work. Doing it here leaves the graphics chip only the neural network, and it can be asked for just the newest frames.
+// work on the graphics chip. Doing it here (with the neural network after it in net.js) leaves the graphics chip to the
+// screen, and it can be asked for just the newest frames.
 // The numbers are the model's own (read from its weight file), and the result matches the model's to within rounding.
 const CQT_P = 'StatefulPartitionedCall/model_1/';
 const CQT_SAMPLES = 43844, CQT_HOP = 256, CQT_FRAMES = 172, CQT_BINS = 309, CQT_PER = 36, CQT_LEVELS = 9, CQT_TAPS = 256;

@@ -144,7 +144,7 @@ function falling(piece, startHands, startBar) {
     loop = null; trouble = {}; deafUntil = 0; Listen.expect = []; calm(null);
     hearing.textContent = 'Mic off'; fill(meter, 0); fill(progress, 0); praise.textContent = '';
     aiBox.hidden = true; startBtn.disabled = false; listener.textContent = mode === 'watch' ? '' : listenerLine();
-    // While listening the graphics chip also runs the note model, so the picture is drawn a little less finely.
+    // While listening the tablet is also working out the notes, so the picture is drawn a little less finely.
     water.maxDpr = mode === 'watch' ? 2.5 : 1.5;
     startBtn.textContent = '▶ Start';
     big.textContent = '';
@@ -215,7 +215,7 @@ function falling(piece, startHands, startBar) {
     if (opts.fps) {
       if (time - fpsAt >= 500) {
         fpsWorsts.push(fpsWorst); if (fpsWorsts.length > 6) fpsWorsts.shift();
-        const model = mode === 'watch' || !Listen.ai ? '' : Listen.ai.live() ? ` · AI ${Ai.speed()} ms (graphics ${Ai.graphics()})` : ' · AI not in use';
+        const model = mode === 'watch' || !Listen.ai ? '' : Listen.ai.live() ? ` · AI ${Ai.speed()} ms (${Ai.backend === 'processor' ? 'processor' : 'graphics ' + Ai.graphics()})` : ' · AI not in use';
         fpsTag.textContent = `${Math.round(fpsFrames * 1000 / (time - fpsAt))} frames a second · longest gap ${Math.round(Math.max(...fpsWorsts))} ms${model}`;
         fpsFrames = 0; fpsAt = time; fpsWorst = 0;
       }
@@ -249,8 +249,8 @@ function falling(piece, startHands, startBar) {
         k.classList.toggle('help', helping.includes(m)); k.classList.toggle('oops', helpLevel > 0 && m === lastWrong);
       });
     }
-    // While listening, a 90 Hz screen is drawn every other frame: still smooth to read, and half the work for the graphics
-    // chip, which the note model shares.
+    // While listening, a 90 Hz screen is drawn every other frame: still smooth to read, and half the work, which leaves more
+    // of the tablet for hearing the notes.
     if (mode === 'watch' || time - drawnAt >= 15) {
       paintHold();
       water.playing = running && !paused;

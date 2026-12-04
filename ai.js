@@ -1,5 +1,5 @@
 'use strict';
-// Note recognition by an AI model: Spotify's Basic Pitch (Apache 2.0), run with TensorFlow.js on its own thread (ai-worker.js). It was
+// Note recognition by an AI model: Spotify's Basic Pitch (Apache 2.0), run on its own thread (ai-worker.js). It was
 // trained on recordings of real instruments and hears chords, fast notes and the sustain pedal far better than the hand-made
 // listening in listen.js and poly.js. The music still helps: notes the screen is waiting for need less proof than others,
 // and a sound that is only an overtone of a note being played is ignored.
@@ -16,11 +16,13 @@ const AI_RATE = 22050, AI_SAMPLES = 43844, AI_HOP = 256, AI_FRAMES = 172, AI_KEY
 //   sus: how strongly the key must keep sounding after its strike (a smear onto a neighbour of a played note does not)
 //   flatExtra: more sound is looked at when the piano is more than 15 cents from standard pitch, whose notes are less certain
 const AI_TUNE = { margin: .09, flatExtra: .05, exp: .35, other: .55, again: .7, sus: .3 };
-// The network part of a look runs on the graphics chip, which also draws the screen, so looks are never run back to back:
-// after a look, half as long again as its graphics part took is left free, and looks never start closer than AI_APART seconds.
+// A look runs on the ordinary processor (ai-worker.js), so the graphics chip is left to draw the screen. Looks are never run
+// back to back: a quarter as long again as a look took is left free (AI_REST_PROCESSOR), so that the processor is not flat out
+// for the whole of a piece. Where the network has to use the graphics chip after all, half as long again as its graphics part
+// took is left free (AI_REST). Looks never start closer than AI_APART seconds.
 // The model is never given up for being slow (versions 1.7.1 to 1.7.3 did that, and quietly fell back to the standard
 // listening, which takes clicks and noise for notes): a slow tablet just hears of notes a little later.
-const AI_REST = .5, AI_APART = .08;
+const AI_REST = .5, AI_REST_PROCESSOR = .25, AI_APART = .08;
 // One look covers about the last second (ai-worker.js), so the free time is never allowed to stretch the looks further apart
 // than AI_MOST_APART seconds: sound between them would never be looked at.
 const AI_MOST_APART = .85;
@@ -66,8 +68,8 @@ const Ai = {
         const d = e.data || {};
         if (d.type === 'ready') {
           clearTimeout(timer); this.backend = d.backend; this.loadMs = d.ms;
-          // Without the graphics chip it is far too slow to follow playing.
-          if (d.backend !== 'webgl') fail('The note model needs the graphics chip, which is not available to the app.');
+          // Run by TensorFlow.js without the graphics chip it is far too slow to follow playing.
+          if (d.backend !== 'processor' && d.backend !== 'webgl') fail('The note model cannot run fast enough on this device.');
           else { this.state = 'ready'; this.note = ''; resolve(true); }
         } else if (d.type === 'error' && !d.id) fail('The note model could not start: ' + d.message);
         else if (d.id && this.waiting.has(d.id)) {
@@ -75,7 +77,7 @@ const Ai = {
           if (d.type === 'done') {
             this.fails = 0;
             this.times.push(d.ms); if (this.times.length > 30) this.times.shift();
-            this.gpu.push(d.gpu || d.ms); if (this.gpu.length > 30) this.gpu.shift();
+            this.gpu.push(d.gpu === undefined ? d.ms : d.gpu); if (this.gpu.length > 30) this.gpu.shift();
             q.res(d);
           } else { q.rej(new Error(d.message)); this.failedLook(d.message); }
         }
@@ -113,8 +115,10 @@ const Ai = {
   },
   // Median time of the last runs, in milliseconds.
   speed() { return this.middle(this.times); },
-  // Of that, the part done by the graphics chip.
+  // Of that, the part done by the graphics chip (0 when the processor does it all).
   graphics() { return this.middle(this.gpu); },
+  // How long from the start of one look to the start of the next at the soonest, in seconds (see AI_REST).
+  spacing() { return (this.speed() + (this.backend === 'processor' ? AI_REST_PROCESSOR * this.speed() : AI_REST * this.graphics())) / 1000; },
   middle(list) { const s = list.slice().sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; },
   // Starts again after a failure (the retry button).
   retry() { if (this.state !== 'failed') return this.load(); this.loading = null; this.restarts = 0; this.fails = 0; return this.load(); },
@@ -244,7 +248,7 @@ class AiSession {
     // Quiet for a while: whatever was still sounding has ended.
     if (this.sounding.size && t - this.activeAt > 1.2) for (const m of [...this.sounding.keys()]) this.endNote(m, this.activeAt, false);
     if (this.busy || this.hold || !this.live()) return null;
-    if (t - this.startedAt < Math.max(this.apart, Math.min(AI_MOST_APART, (Ai.speed() + AI_REST * Ai.graphics()) / 1000))) return null;
+    if (t - this.startedAt < Math.max(this.apart, Math.min(AI_MOST_APART, Ai.spacing()))) return null;
     this.margin = AI_TUNE.margin + (Math.abs(tuning) > 15 ? AI_TUNE.flatExtra : 0);
     // Look again while there is sound that has not been looked at, and a little after it (for notes ending).
     if (t - this.margin > this.doneTo + .016 && this.doneTo < this.activeAt + .35) return this.start(t, tuning);
