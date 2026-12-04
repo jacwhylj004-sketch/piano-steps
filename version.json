@@ -1,6 +1,6 @@
 {
-    "build":  15,
-    "name":  "1.7.3",
+    "build":  16,
+    "name":  "1.7.4",
     "shell":  2,
-    "notes":  "Wait for me no longer counts notes from background noise when nothing is played: a note now only counts if the sound got louder or is clearly loud."
+    "notes":  "Only the AI listens now, with less work for the graphics chip. Key clicks are ignored, and a note can no longer slip between two checks of the sound."
 }

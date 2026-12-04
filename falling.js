@@ -22,6 +22,7 @@ function falling(piece, startHands, startBar) {
   // Drawing at the screen's own speed (90 Hz on the Tab S10 FE): the strip of music moves by a transform, and the things that did
   // not need to change every frame are only updated when they change.
   let stripX = 0, stripMax = 0, stripView = 0, litSig = '', endBeat = 0, mineList = null, pedalOn = false, fpsFrames = 0, fpsAt = 0, tickCount = 0;
+  let drawnAt = 0, lineAt = 0;
 
   const modeBtns = [['watch', '1 Watch'], ['wait', '2 Wait for me'], ['play', '3 Play along']].map(([id, label]) => {
     const b = h('button', { onclick: () => { mode = id; store.data.fallMode = id; store.save(); reset(); } }, label);
@@ -60,14 +61,16 @@ function falling(piece, startHands, startBar) {
   const coach = h('div', { class: 'coach', hidden: true });
   const meter = h('i');
   const hearing = h('span', {}, 'Mic off');
-  const ear = h('div', { class: 'ear' }, hearing, h('div', { class: 'level' }, meter));
+  const listener = h('small', { class: 'listener' });
+  const aiBox = h('div', { class: 'coach aibox', hidden: true });
+  const ear = h('div', { class: 'ear' }, hearing, h('div', { class: 'level' }, meter), listener);
   main.append(
     h('div', { class: 'fallbar' }, startBtn, h('button', { onclick: () => reset(), title: 'Restart' }, '↺'),
       h('span', { class: 'group' }, ...modeBtns), h('span', { class: 'group' }, ...speedBtns),
       handBtns.length ? h('span', { class: 'group' }, ...handBtns) : null, ear),
     h('div', { class: 'level thin' }, progress),
     strip,
-    h('div', { class: 'fallwrap' }, canvas, message, praise, big, holdBox, coach, pedalTag, fpsTag), kbHost);
+    h('div', { class: 'fallwrap' }, canvas, message, praise, big, holdBox, coach, aiBox, pedalTag, fpsTag), kbHost);
   const water = new Waterfall(canvas);
   water.ahead = opts.ahead;
   water.bar = piece.pickup ? 0 : piece.time[0]; // a stronger line at the start of each bar
@@ -140,6 +143,9 @@ function falling(piece, startHands, startBar) {
     now = -piece.time[0]; take = []; slips = 0; unheard = 0; combo = 0; pending = null; reached = -99;
     loop = null; trouble = {}; deafUntil = 0; Listen.expect = []; calm(null);
     hearing.textContent = 'Mic off'; fill(meter, 0); fill(progress, 0); praise.textContent = '';
+    aiBox.hidden = true; startBtn.disabled = false; listener.textContent = mode === 'watch' ? '' : listenerLine();
+    // While listening the graphics chip also runs the note model, so the picture is drawn a little less finely.
+    water.maxDpr = mode === 'watch' ? 2.5 : 1.5;
     startBtn.textContent = '▶ Start';
     big.textContent = '';
     message.textContent = {
@@ -159,10 +165,30 @@ function falling(piece, startHands, startBar) {
       if (mineToken !== token) { Listen.stopMic(); return; }
       if (mode === 'play') Listen.startRecording();
     }
-    if (mode !== 'watch') hearing.textContent = Listen.usingMidi() ? 'USB keyboard' : Listen.stream ? 'Listening…' : 'No microphone';
+    if (mode !== 'watch') {
+      if (!Listen.usingMidi() && Listen.stream && Ai.enabled() && Ai.state !== 'ready') {
+        // Nothing is counted until the model is ready, so the music does not start before it is.
+        startBtn.disabled = true; message.textContent = 'Getting the note recognition ready…';
+        const ready = await smartReady();
+        if (mineToken !== token) return;
+        startBtn.disabled = false; message.textContent = '';
+        if (!ready) { Listen.stopMic(); smartTrouble(); return; }
+      }
+      hearing.textContent = Listen.usingMidi() ? 'USB keyboard' : Listen.stream ? 'Listening…' : 'No microphone';
+    }
     running = true; paused = false; previous = performance.now(); pausedFor = 0;
     startBtn.textContent = '❚❚ Pause';
     message.textContent = '';
+  }
+
+  // The note model cannot run: say why, and offer the ways on.
+  function smartTrouble() {
+    coach.hidden = true;
+    aiBox.replaceChildren(h('b', {}, 'Smart note recognition is not running'), h('p', {}, Ai.note),
+      h('div', { class: 'row' },
+        h('button', { class: 'primary', onclick: () => { Ai.retry(); reset(); } }, 'Try again'),
+        h('button', { onclick: () => { opts.ai = false; store.save(); reset(); } }, 'Use basic listening')));
+    aiBox.hidden = false;
   }
 
   function setPaused(on) {
@@ -175,19 +201,21 @@ function falling(piece, startHands, startBar) {
   function tick(time) {
     frame = requestAnimationFrame(tick);
     const dt = Math.max(0, Math.min(1, (time - previous) / 1000));
-    // A screen that stutters while the note model listens is no use to play from: the model is then given up.
-    if (running && !paused && Listen.ai && Listen.ai.live() && Ai.frameTook(time - previous)) {
-      toast('The screen was stuttering, so smart note recognition is off until the app is opened again.');
+    // Say what is listening, about twice a second, and stop the music if the model has stopped.
+    if (mode !== 'watch' && time - lineAt > 500) {
+      lineAt = time;
+      const line = listenerLine();
+      if (listener.textContent !== line) listener.textContent = line;
+      if (running && !paused && Listen.stream && !Listen.usingMidi() && Ai.enabled() && Ai.state === 'failed') { setPaused(true); smartTrouble(); }
     }
     if (opts.fps && time - previous < 3000) fpsWorst = Math.max(fpsWorst, time - previous);
     previous = time;
     // If the strip's width has changed (the tablet was turned), draw it again.
     if (++tickCount % 60 === 0 && opts.strip && strip.clientWidth && Math.abs(strip.clientWidth - stripView) > 2) drawStrip();
     if (opts.fps) {
-      fpsFrames++;
       if (time - fpsAt >= 500) {
         fpsWorsts.push(fpsWorst); if (fpsWorsts.length > 6) fpsWorsts.shift();
-        const model = mode === 'watch' || !Listen.ai ? '' : Listen.ai.live() ? ` · note model ${Ai.speed()} ms` : ' · note model not in use';
+        const model = mode === 'watch' || !Listen.ai ? '' : Listen.ai.live() ? ` · AI ${Ai.speed()} ms (graphics ${Ai.graphics()})` : ' · AI not in use';
         fpsTag.textContent = `${Math.round(fpsFrames * 1000 / (time - fpsAt))} frames a second · longest gap ${Math.round(Math.max(...fpsWorsts))} ms${model}`;
         fpsFrames = 0; fpsAt = time; fpsWorst = 0;
       }
@@ -221,10 +249,15 @@ function falling(piece, startHands, startBar) {
         k.classList.toggle('help', helping.includes(m)); k.classList.toggle('oops', helpLevel > 0 && m === lastWrong);
       });
     }
-    paintHold();
-    water.playing = running && !paused;
-    water.draw(kb, notes, now, time);
-    moveStrip(dt);
+    // While listening, a 90 Hz screen is drawn every other frame: still smooth to read, and half the work for the graphics
+    // chip, which the note model shares.
+    if (mode === 'watch' || time - drawnAt >= 15) {
+      paintHold();
+      water.playing = running && !paused;
+      water.draw(kb, notes, now, time);
+      moveStrip(Math.min(.1, (time - drawnAt) / 1000));
+      drawnAt = time; fpsFrames++;
+    }
     if (pedalTag.hidden === false) {
       const down = running && !paused && pedalDownAt(now);
       if (down !== pedalOn) { pedalOn = down; pedalTag.classList.toggle('down', down); }

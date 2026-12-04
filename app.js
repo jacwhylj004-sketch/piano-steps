@@ -120,6 +120,23 @@ async function openMic() {
   }
 }
 
+// Smart note recognition: whether it is wanted and ready (starting it if needed). Resolves at once for a USB keyboard or
+// with the switch off.
+async function smartReady() {
+  if (Listen.usingMidi() || !Ai.enabled()) return true;
+  await Ai.load();
+  // It may be starting afresh after a failure.
+  if (Ai.state === 'loading') await Ai.load();
+  return Ai.state === 'ready';
+}
+// What is doing the listening, in a few words.
+function listenerLine() {
+  if (Listen.usingMidi()) return 'USB keyboard';
+  if (!Ai.enabled()) return 'Basic listening';
+  if (Ai.state === 'ready') return 'AI listening' + (Ai.speed() ? ` · ${Ai.speed()} ms` : '');
+  return Ai.state === 'failed' ? 'AI not running' : 'AI starting…';
+}
+
 function micCheck() {
   show('Check the microphone', home);
   const big = h('div', { class: 'heard' }, '–');
@@ -132,9 +149,10 @@ function micCheck() {
   const kbHost = h('div', { class: 'kbwrap' });
   main.append(kbHost);
   const kb = new Keyboard(kbHost, ...keyRange([48, 83]), m => Sound.note(m, .7));
-  const device = () => status.textContent = Listen.usingMidi() ? 'USB keyboard connected: ' + Listen.midiNames.join(', ') : `Listening: ${Listen.sourceText || 'microphone'}`;
+  const device = () => status.textContent = Listen.usingMidi() ? 'USB keyboard connected: ' + Listen.midiNames.join(', ')
+    : `Listening: ${Listen.sourceText || 'microphone'}. ${Ai.state === 'failed' && Ai.enabled() ? Ai.note : listenerLine()}`;
   const advice = h('p', { class: 'hint' }, '');
-  const adviceTimer = setInterval(() => { advice.textContent = Listen.stream && !Listen.usingMidi() ? listeningSummary() : ''; }, 700);
+  const adviceTimer = setInterval(() => { advice.textContent = Listen.stream && !Listen.usingMidi() ? listeningSummary() : ''; if (Listen.stream) device(); }, 700);
   main.querySelector('.intro').append(advice);
   let lastCents = null;
   Listen.onDevices = device;
@@ -249,6 +267,12 @@ function practice(piece, startHands, arrived) {
     mode = 'starting';
     const micOk = usb ? true : await openMic();
     if (mode !== 'starting') { Listen.stopMic(); return; }
+    if (micOk && Ai.enabled() && !usb) {
+      setSide(h('h3', {}, 'Getting ready'), h('p', {}, 'Starting the note recognition…'));
+      const ready = await smartReady();
+      if (mode !== 'starting') { Listen.stopMic(); return; }
+      if (!ready) { Listen.stopMic(); idle(); toast(Ai.note); return; }
+    }
     mode = 'record'; take = []; result = null; selected = -1; audioUrl = null; speedUsed = null;
     expected = expectedNotes(piece, hands);
     repaint(); kb.clear();
@@ -414,5 +438,7 @@ store.data.opts = { ...DEFAULTS, ...store.data.opts };
 applyOpts();
 Listen.initMidi();
 home();
+// The note model is started in the background, so that it is ready by the time it is wanted.
+setTimeout(() => { if (Ai.enabled()) Ai.load(); }, 600);
 // Tell the app that this version started properly, then look for a newer one.
 if (window.AndroidApp) { window.AndroidApp.started(); Updates.check(); }

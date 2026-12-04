@@ -290,14 +290,17 @@ const Listen = {
     this.rate = rate;
     if (typeof Learn !== 'undefined') Learn.apply(rate); // the notes the player recorded with "Learn my piano" (a top-level const is not on window)
     const buf = new Float32Array(4096);
-    // The AI note model (ai.js) hears far better than the standard listening below. Until it has started, and if it cannot
-    // run, the standard listening reports the notes; the standard listening still sets the volume and the loudness limits.
+    // The AI note model (ai.js) hears far better than the standard listening below. While smart note recognition is switched
+    // on, only the model reports notes, even while it is starting: the standard listening takes a key's click and room noise
+    // for notes. The standard listening still sets the volume and the loudness limits, and reports the notes when the switch
+    // is off.
     const ai = typeof Ai !== 'undefined' ? Ai.session(this, rate, (m, t) => { if (!this.usingMidi()) this.emit(m, t, 'mic'); },
       (m, t, cut, sure) => { if (!this.usingMidi()) this.lift(m, t, cut, 'mic', sure); }) : null;
     this.ai = ai;
     if (ai && Ai.enabled()) Ai.load();
-    const pipe = this.makePipe(rate, (m, t) => { if (!this.usingMidi() && !(ai && ai.live())) this.emit(m, t, 'mic'); },
-      (m, t, cut, sure) => { if (!this.usingMidi() && !(ai && ai.live())) this.lift(m, t, cut, 'mic', sure); });
+    const basic = () => !this.usingMidi() && !(ai && Ai.enabled());
+    const pipe = this.makePipe(rate, (m, t) => { if (basic()) this.emit(m, t, 'mic'); },
+      (m, t, cut, sure) => { if (basic()) this.lift(m, t, cut, 'mic', sure); });
     this.pipe = pipe;
     this.timer = setInterval(() => {
       this.fresh = null; read(buf); const t = this.now();

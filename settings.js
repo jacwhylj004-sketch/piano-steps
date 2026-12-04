@@ -182,8 +182,8 @@ function settings(back = home) {
     // Keeps the words up to date while the model starts, until the page is left.
     if (Ai.enabled() && Ai.state === 'loading' && (aiStatus.isConnected || !aiShown)) setTimeout(aiPaint, 700);
   };
-  const aiRow = toggle('ai', 'Smart note recognition', 'An AI model hears the notes. It copes far better with chords, quick playing and the sustain pedal than the standard listening, but each note shows up a fraction of a second later. Turn off to use the standard listening.');
-  aiRow.lastChild.addEventListener('click', () => { if (Ai.enabled()) Ai.load(); aiPaint(); });
+  const aiRow = toggle('ai', 'Smart note recognition', 'An AI model hears the notes, and only it counts them. It is far better than the basic listening at telling notes from key clicks and room noise, but each note shows up a fraction of a second later. Turn off to use the basic listening.');
+  aiRow.lastChild.addEventListener('click', () => { if (Ai.enabled()) Ai.retry(); aiPaint(); });
   if (Ai.enabled()) Ai.load();
   aiPaint();
 

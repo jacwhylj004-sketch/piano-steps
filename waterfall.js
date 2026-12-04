@@ -33,7 +33,7 @@ class Waterfall {
   size() {
     let r = this.watched && this.box;
     if (!r) { r = this.c.getBoundingClientRect(); if (r.width && r.height) this.box = { width: r.width, height: r.height }; }
-    const d = Math.min(window.devicePixelRatio || 1, 2.5);
+    const d = Math.min(window.devicePixelRatio || 1, this.maxDpr || 2.5);
     const w = Math.round(r.width * d), h = Math.round(r.height * d);
     if (this.c.width !== w || this.c.height !== h) { this.c.width = w; this.c.height = h; this.w = 0; }
     this.g.setTransform(d, 0, 0, d, 0, 0);

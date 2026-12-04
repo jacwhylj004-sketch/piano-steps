@@ -1,23 +1,23 @@
 {
-    "build":  15,
-    "name":  "1.7.3",
+    "build":  16,
+    "name":  "1.7.4",
     "shell":  2,
-    "notes":  "Wait for me no longer counts notes from background noise when nothing is played: a note now only counts if the sound got louder or is clearly loud.",
+    "notes":  "Only the AI listens now, with less work for the graphics chip. Key clicks are ignored, and a note can no longer slip between two checks of the sound.",
     "files":  [
                   {
                       "path":  "ai-worker.js",
-                      "sha256":  "67009b32a031d5f2c873c292c07dd15a19d6791138091764d43832e968a0da16",
-                      "size":  2199
+                      "sha256":  "a52b48cb32ac0534da6556a8ba47cdbc4c1328fa3d0738fbd2f1a10b95358218",
+                      "size":  3459
                   },
                   {
                       "path":  "ai.js",
-                      "sha256":  "e6c040f334cbfa330fdcc734b03e856dec8535d807cee9690269766bc66f3142",
-                      "size":  20024
+                      "sha256":  "889ade12c9b322e222d5507bc93ef413363eb720b05b693419606bd6c7280a4d",
+                      "size":  22477
                   },
                   {
                       "path":  "app.js",
-                      "sha256":  "ace5219c4ff52d2264c5897dea5279c04623752784d0ccf618bd6e47e0ac6dba",
-                      "size":  23015
+                      "sha256":  "a1aa5642fb1feeea8df5f9ee6ef2663632ae2a50a9809e8c3c277679aff07bbe",
+                      "size":  24299
                   },
                   {
                       "path":  "compare.js",
@@ -30,9 +30,14 @@
                       "size":  5590
                   },
                   {
+                      "path":  "cqt.js",
+                      "sha256":  "02d9b4c6245ef64a1085f70fe3001603c183f6414aeed180171783edf8227084",
+                      "size":  6183
+                  },
+                  {
                       "path":  "falling.js",
-                      "sha256":  "f874a4cdcbf2c9427239887fdcb0eedc218d6815ce321c0db029ddf55e829ff4",
-                      "size":  30108
+                      "sha256":  "9276d6e04235f2cced8fb8786cb3d94810bb32391fe1f45d034264941cd51f2a",
+                      "size":  31961
                   },
                   {
                       "path":  "index.html",
@@ -46,8 +51,8 @@
                   },
                   {
                       "path":  "listen.js",
-                      "sha256":  "7a5ee9d33ab4cc358c06a3ccb74de722e86c11d404b5316635b812813695cb0c",
-                      "size":  28574
+                      "sha256":  "098ebaa800b9519976209110338f21229904e136c5af5900c8da147465533873",
+                      "size":  28723
                   },
                   {
                       "path":  "mine.js",
@@ -66,8 +71,8 @@
                   },
                   {
                       "path":  "settings.js",
-                      "sha256":  "3d19f43d994f8a52a9d94771770d002184c166c89246a424bd865607a760a070",
-                      "size":  15688
+                      "sha256":  "a486eb96ef05f54ce65235c2fc15259bb357945d84ed5c720ba37843d79aec7a",
+                      "size":  15704
                   },
                   {
                       "path":  "sheet.js",
@@ -76,18 +81,18 @@
                   },
                   {
                       "path":  "style.css",
-                      "sha256":  "d2b6b30eabcae4b32d6d2464936f9f12f63ffa8e3866388a46358970eaf32755",
-                      "size":  11215
+                      "sha256":  "fbd51d33f9bc0e52858c52d161ef27bd446b76842be7d2801a68312e6898dc39",
+                      "size":  11403
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "dea187cf64d062c681dda62f9a051631db30da17637484a1fdd87481563246fe",
-                      "size":  229
+                      "sha256":  "233f659dec1050687a093a61f14aa41ba1a47ef4a1c7948b2a8766b9af6a0f0f",
+                      "size":  231
                   },
                   {
                       "path":  "waterfall.js",
-                      "sha256":  "914af1b619f8048970836eabb8850b81f4e44be567cac7b5ddac2a4176fe0cbe",
-                      "size":  10014
+                      "sha256":  "48b5b92e9ac7baa3277c60aa58ca1eb89a12884635b50a9c700d57ab6f060dc4",
+                      "size":  10029
                   },
                   {
                       "path":  "vendor/basic-pitch-LICENSE.txt",

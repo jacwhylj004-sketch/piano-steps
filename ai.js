@@ -16,20 +16,32 @@ const AI_RATE = 22050, AI_SAMPLES = 43844, AI_HOP = 256, AI_FRAMES = 172, AI_KEY
 //   sus: how strongly the key must keep sounding after its strike (a smear onto a neighbour of a played note does not)
 //   flatExtra: more sound is looked at when the piano is more than 15 cents from standard pitch, whose notes are less certain
 const AI_TUNE = { margin: .09, flatExtra: .05, exp: .35, other: .55, again: .7, sus: .3 };
-const AI_SLOW = 350;                          // if the model takes longer than this (ms) per look, it is not used
-// The model shares the graphics chip with the screen, so it is never run back to back: a look is not started until half as
-// long again as a look takes has passed since the last one began, and never less than AI_APART seconds, so that there is
-// room to draw the falling notes.
+// The network part of a look runs on the graphics chip, which also draws the screen, so looks are never run back to back:
+// after a look, half as long again as its graphics part took is left free, and looks never start closer than AI_APART seconds.
+// The model is never given up for being slow (versions 1.7.1 to 1.7.3 did that, and quietly fell back to the standard
+// listening, which takes clicks and noise for notes): a slow tablet just hears of notes a little later.
 const AI_REST = .5, AI_APART = .08;
-// A last guard: if, while the model is listening, this many of the latest frames drawn took longer than AI_STUTTER_MS, the
-// model is stopped and the standard listening takes over.
-const AI_STUTTER_FRAMES = 120, AI_STUTTER_MS = 50, AI_STUTTER_MOST = 30;
+// One look covers about the last second (ai-worker.js), so the free time is never allowed to stretch the looks further apart
+// than AI_MOST_APART seconds: sound between them would never be looked at.
+const AI_MOST_APART = .85;
+const AI_SLOW = 400;                          // above this (ms a look) the settings page says notes will show late
+const AI_FAILS = 3, AI_RESTARTS = 3;          // looks failing in a row before the model is started again, and how often
+// The moment the model gives for a strike can shift by a few hundredths of a second from one look to the next, so a strike
+// could be just too new in one look and just too old in the following one. Each look therefore goes back AI_OVERLAP seconds
+// into what the last one covered; a note already reported is not reported twice (see lastOn).
+const AI_OVERLAP = .035;
+// Only strikes the model is sure of are picked up from that stretch, so that going back does not let more room noise through.
+const AI_SURE = .7;
 // The model turns up the volume of whatever it is given, so in a room's hiss it "hears" notes, readily the ones the screen is
 // waiting for. So a note only counts if the sound is as loud as a note must be (as for the standard listening) and either
 // something was struck there (the sound is AI_RISE times louder than just before, or AI_ABOVE times the quietest of the last
 // second and a half) or it is plainly loud (AI_PLAIN times the level a note must reach). Chosen from tests: hiss stays at one
 // level, while every real note tried passed one of these.
 const AI_RISE = 1.25, AI_ABOVE = 2, AI_PLAIN = 6;
+// A key can click as it starts to go down, before its hammer reaches the string. A click is over within a few hundredths of a
+// second but a string goes on sounding, so nothing was played if the sound 45 to 85 ms after the moment has fallen below
+// AI_DIED of the loudest it was at the moment. Tests: of about 840 notes really played none fell below 0.45; most clicks were under 0.1.
+const AI_DIED = .4;
 const AI_RUMBLE = 36;                        // notes below this (C2) need more proof unless the screen expects them
 const AI_OVERTONE = [12, 19, 24, 28, 31, 34, 36]; // semitones above a note where its overtones are (octave, twelfth, ...)
 const aiClamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -37,7 +49,7 @@ const aiClamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const Ai = {
   state: 'idle',  // idle, loading, ready, failed
   note: '',       // why it is not ready, in plain words
-  backend: '', loadMs: 0, times: [], gaps: [],
+  backend: '', loadMs: 0, times: [], gpu: [], fails: 0, restarts: 0,
   worker: null, loading: null, waiting: new Map(), nextId: 1,
   enabled: () => store.data.opts.ai !== false,
   // Starts the model (once). Resolves true when it is ready.
@@ -46,7 +58,7 @@ const Ai = {
     this.state = 'loading'; this.note = 'The note model is loading.';
     this.loading = new Promise(resolve => {
       const fail = msg => { clearTimeout(timer); this.giveUp(msg); resolve(false); };
-      const timer = setTimeout(() => { if (this.state === 'loading') fail('The note model took too long to start.'); }, 45000);
+      const timer = setTimeout(() => { if (this.state === 'loading') fail('The note model took too long to start.'); }, 90000);
       let w;
       try { w = new Worker('ai-worker.js'); } catch (e) { fail('The note model could not start: ' + e.message); return; }
       w.onerror = e => { if (this.state === 'loading') fail('The note model could not start' + (e.message ? ': ' + e.message : '.')); };
@@ -55,53 +67,60 @@ const Ai = {
         if (d.type === 'ready') {
           clearTimeout(timer); this.backend = d.backend; this.loadMs = d.ms;
           // Without the graphics chip it is far too slow to follow playing.
-          if (d.backend !== 'webgl') fail('This tablet cannot run the note model quickly enough, so the standard listening is used.');
+          if (d.backend !== 'webgl') fail('The note model needs the graphics chip, which is not available to the app.');
           else { this.state = 'ready'; this.note = ''; resolve(true); }
         } else if (d.type === 'error' && !d.id) fail('The note model could not start: ' + d.message);
         else if (d.id && this.waiting.has(d.id)) {
           const q = this.waiting.get(d.id); this.waiting.delete(d.id);
           if (d.type === 'done') {
-            this.times.push(d.ms); if (this.times.length > 30) this.times.shift(); q.res(d);
-            // Too slow to keep up with playing: the standard listening takes over again.
-            if (this.times.length >= 8 && this.speed() > AI_SLOW && this.state === 'ready') this.giveUp('The note model is too slow on this tablet to follow playing, so the standard listening is used.');
-          } else q.rej(new Error(d.message));
+            this.fails = 0;
+            this.times.push(d.ms); if (this.times.length > 30) this.times.shift();
+            this.gpu.push(d.gpu || d.ms); if (this.gpu.length > 30) this.gpu.shift();
+            q.res(d);
+          } else { q.rej(new Error(d.message)); this.failedLook(d.message); }
         }
       };
       this.worker = w;
     });
     return this.loading;
   },
-  // Stops the model for as long as the app stays open, and says why. The standard listening is used from then on.
+  // Stops the model for as long as the app stays open, and says why.
   giveUp(why) {
-    this.state = 'failed'; this.note = why; this.gaps.length = 0;
+    this.state = 'failed'; this.note = why;
+    this.stopWorker(why);
+  },
+  stopWorker(why) {
     if (this.worker) { this.worker.terminate(); this.worker = null; }
     for (const q of this.waiting.values()) q.rej(new Error(why));
     this.waiting.clear();
   },
-  // The falling-notes screen reports the time (ms) between the frames it draws while the model is listening. Returns true when
-  // the model has just been stopped because the screen was stuttering.
-  frameTook(ms) {
-    // A very long gap is the app having been put aside, not a slow frame.
-    if (this.state !== 'ready' || ms > 3000) return false;
-    this.gaps.push(ms > AI_STUTTER_MS);
-    if (this.gaps.length > AI_STUTTER_FRAMES) this.gaps.shift();
-    if (this.gaps.filter(Boolean).length < AI_STUTTER_MOST) return false;
-    this.giveUp('The screen stuttered while the note model was running, so the standard listening is used until the app is opened again.');
-    return true;
+  // Several looks failing in a row usually means the tablet took the graphics chip away (after the app was put aside, say):
+  // the model is then started afresh.
+  failedLook(why) {
+    if (this.state !== 'ready' || ++this.fails < AI_FAILS) return;
+    this.fails = 0;
+    if (++this.restarts > AI_RESTARTS) { this.giveUp('The note model keeps failing: ' + why); return; }
+    this.stopWorker(why); this.loading = null; this.times.length = 0; this.gpu.length = 0;
+    this.load();
   },
   // The state in plain words, for the settings page.
   statusText() {
     if (!this.enabled()) return 'Off. The standard listening is used.';
-    if (this.state === 'ready') { const s = this.speed(); return s ? `On. The model takes about ${s} ms for each look at the sound.` : 'On and ready.'; }
+    if (this.state === 'ready') { const s = this.speed(); return !s ? 'On and ready.' : `On. Each look at the sound takes about ${s} ms${s > AI_SLOW ? ', so notes show a little late on this tablet' : ''}.`; }
     if (this.state === 'loading') return 'Starting up…';
     if (this.state === 'failed') return this.note;
     return 'It starts when you begin listening.';
   },
   // Median time of the last runs, in milliseconds.
-  speed() { const s = this.times.slice().sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; },
+  speed() { return this.middle(this.times); },
+  // Of that, the part done by the graphics chip.
+  graphics() { return this.middle(this.gpu); },
+  middle(list) { const s = list.slice().sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; },
+  // Starts again after a failure (the retry button).
+  retry() { if (this.state !== 'failed') return this.load(); this.loading = null; this.restarts = 0; this.fails = 0; return this.load(); },
   run(buf) {
     return new Promise((res, rej) => {
-      const id = this.nextId++, timer = setTimeout(() => { this.waiting.delete(id); rej(new Error('The note model did not answer.')); }, 4000);
+      const id = this.nextId++, timer = setTimeout(() => { this.waiting.delete(id); const why = 'The note model did not answer.'; rej(new Error(why)); this.failedLook(why); }, 8000);
       this.waiting.set(id, { res: d => { clearTimeout(timer); res(d); }, rej: e => { clearTimeout(timer); rej(e); } });
       if (!this.worker) { this.waiting.delete(id); clearTimeout(timer); rej(new Error('The note model is not running.')); return; }
       this.worker.postMessage({ type: 'run', id, buf }, [buf.buffer]);
@@ -151,6 +170,22 @@ class AiSession {
       else { quiet = Math.min(quiet, v); if (at >= -.15) dip = Math.min(dip, v); }
     }
     return { peak, dip: dip === Infinity ? 0 : dip, quiet: quiet === Infinity ? 0 : quiet };
+  }
+  // True when the sound at a time was over almost at once, as a click is (see AI_DIED).
+  diedAway(t) {
+    let loud = 0;
+    for (let a = -.02; a < .035; a += .005) loud = Math.max(loud, this.loudness(t + a, t + a + .01));
+    const after = this.loudness(t + .045, t + .085);
+    return loud > 0 && after >= 0 && after < loud * AI_DIED;
+  }
+  // How loud the recorded sound was between two times (root mean square); -1 if none of it is held.
+  loudness(from, to) {
+    const r = this.ring, L = r.length;
+    const first = Math.max(0, Math.round((this.lastT - to) * this.rate)), last = Math.min(L, Math.round((this.lastT - from) * this.rate));
+    if (last <= first) return -1;
+    let i = (this.w - last + 2 * L) % L, e = 0;
+    for (let k = first; k < last; k++) { e += r[i] * r[i]; if (++i === L) i = 0; }
+    return Math.sqrt(e / (last - first));
   }
   // True when notes are coming from the model, so that the standard listening can keep quiet.
   live() { return !this.stopped && this.isReady(); }
@@ -209,7 +244,7 @@ class AiSession {
     // Quiet for a while: whatever was still sounding has ended.
     if (this.sounding.size && t - this.activeAt > 1.2) for (const m of [...this.sounding.keys()]) this.endNote(m, this.activeAt, false);
     if (this.busy || this.hold || !this.live()) return null;
-    if (t - this.startedAt < Math.max(this.apart, Ai.speed() * (1 + AI_REST) / 1000)) return null;
+    if (t - this.startedAt < Math.max(this.apart, Math.min(AI_MOST_APART, (Ai.speed() + AI_REST * Ai.graphics()) / 1000))) return null;
     this.margin = AI_TUNE.margin + (Math.abs(tuning) > 15 ? AI_TUNE.flatExtra : 0);
     // Look again while there is sound that has not been looked at, and a little after it (for notes ending).
     if (t - this.margin > this.doneTo + .016 && this.doneTo < this.activeAt + .35) return this.start(t, tuning);
@@ -228,7 +263,7 @@ class AiSession {
       for (let i = 0; i < AI_SAMPLES; i++) out[i] = (at((i + 1) * step) - at(i * step)) / step; // the average over each output sample
       const res = await this.runner(out);
       this.runs++;
-      if (!this.stopped) this.process(res, { startT: t - span / this.rate, dt: AI_HOP * step / this.rate, t });
+      if (!this.stopped) this.process(res, { startT: t - span / this.rate, dt: AI_HOP * step / this.rate, t, first: res.first || 0 });
     } catch (e) {
       this.failed = (this.failed || 0) + 1;
     } finally { this.busy = false; }
@@ -242,13 +277,14 @@ class AiSession {
     const on = res.on, fr = res.fr, sens = this.listen.config.sens || 6, limit = w.t - this.margin;
     const tExp = aiClamp(AI_TUNE.exp - (sens - 6) * .02, .15, .45), tOther = aiClamp(AI_TUNE.other - (sens - 6) * .03, .35, .75);
     const found = [];
-    for (let j = 1; j < AI_FRAMES - 1; j++) {
+    for (let j = Math.max(1, w.first || 0); j < AI_FRAMES - 1; j++) {
       const tj = w.startT + j * w.dt;
-      if (tj <= this.doneTo || tj > limit) continue;
+      if (tj <= this.doneTo - AI_OVERLAP || tj > limit) continue;
       const base = j * AI_KEYS;
       for (let k = 0; k < AI_KEYS; k++) {
         const o = on[base + k];
         if (o < .15 || o < on[base - AI_KEYS + k] || o <= on[base + AI_KEYS + k]) continue;
+        if (tj <= this.doneTo && o < AI_SURE) continue;
         // How strongly the key keeps sounding in the next few frames: a real strike goes on sounding, a smear from its neighbours does not.
         let sus = 0, cnt = 0;
         for (let q = j + 1; q <= j + 4 && q < AI_FRAMES; q++) { sus += fr[q * AI_KEYS + k]; cnt++; }
@@ -276,6 +312,8 @@ class AiSession {
       if (!accept) continue;
       // Nothing was struck if the sound did not get louder here.
       if (!this.noRise && !this.struck(t)) continue;
+      // Nor if what was heard was over at once: the click of a key, not its string.
+      if (!this.noDie && this.diedAway(t)) continue;
       const prev = this.lastOn.get(m);
       if (prev !== undefined && t - prev < .09) continue;
       // The same key again while it still sounds, or soon after it seemed to end (a note's strength dips and returns), needs a
@@ -296,7 +334,7 @@ class AiSession {
     for (const [m, s] of [...this.sounding]) {
       const k = m - AI_LOW;
       let low = s.low;
-      for (let j = 0; j < AI_FRAMES; j++) {
+      for (let j = w.first || 0; j < AI_FRAMES; j++) {
         const tj = w.startT + j * w.dt;
         if (tj <= this.doneTo || tj > limit || tj < s.at + .06) continue;
         if (fr[j * AI_KEYS + k] < .3) { if (!low) s.lowAt = tj; low++; } else low = 0;
