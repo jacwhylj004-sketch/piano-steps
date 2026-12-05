@@ -51,12 +51,12 @@ function course() {
   show('Piano course', home);
   const next = nextStep();
   const wrap = h('div', { class: 'scroll' });
-  wrap.append(h('div', { class: 'intro' }, h('p', {}, `Each lesson goes: 1 Watch, 2 Wait for me, 3 Play along. Score ${rules().pass}% in Play along (or Record) to pass it and move on.`)));
+  wrap.append(h('div', { class: 'intro wide' }, h('p', {}, `Each lesson goes: 1 Watch, 2 Wait for me, 3 Play along. Score ${rules().pass}% in Play along (or Record) to pass it and move on.`)));
   let open = true;
   COURSE.forEach((unit, i) => {
     const done = unit.steps.filter(stepPassed).length;
     wrap.append(h('h2', {}, `Stage ${i + 1}: ${unit.title}  (${done} of ${unit.steps.length})`));
-    if (open) wrap.append(h('div', { class: 'intro teach' }, unit.teach));
+    if (open) wrap.append(h('div', { class: 'intro wide teach' }, unit.teach));
     const grid = h('div', { class: 'grid' });
     unit.steps.forEach(step => {
       const [id, hand] = step, p = PIECES.find(x => x.id === id), score = store.data.passed[stepKey(id, hand)];

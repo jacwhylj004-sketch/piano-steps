@@ -53,7 +53,8 @@ function learnPiano(back = settings) {
   let onset = -1, prev = 0, floor = .01, grabs = [], lastGrab = 0, quietUntil = 0;
 
   main.append(h('div', { class: 'scroll' }, h('div', { class: 'intro' },
-    h('p', {}, 'The app listens for the notes of a piece much more exactly when it knows what each key of your own piano sounds like.'),
+    h('p', {}, 'The basic listening hears the notes of a piece much more exactly when it knows what each key of your own piano sounds like.'),
+    Ai.enabled() ? h('p', { class: 'warn' }, 'Smart note recognition is on. It does not use these recordings, so there is no need to make them.') : null,
     h('p', {}, 'It shows a key. Play that key once, firmly, and let it ring for a second. Nothing is sent anywhere. The notes in your songs take about a minute.'),
     h('p', {}, Learn.count() ? `Already learned: ${Learn.count()} notes.` : 'Nothing learned yet.'),
     h('div', { class: 'row' },

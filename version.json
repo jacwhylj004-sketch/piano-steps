@@ -1,6 +1,6 @@
 {
-    "build":  18,
-    "name":  "1.7.6",
+    "build":  19,
+    "name":  "1.7.7",
     "shell":  2,
-    "notes":  "Held notes now last while the key is down: the app checks the sound at the key\u0027s pitch to tell when it is let go, instead of the AI\u0027s guess."
+    "notes":  "Small fixes: Practise this bar now starts at that bar, a double tap no longer switches the microphone off, pausing asks for a held note again, the microphone labels are right, and the first page keeps your place."
 }

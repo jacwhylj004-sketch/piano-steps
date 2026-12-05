@@ -221,10 +221,13 @@ const Listen = {
   lift(midi, t, cut, source, sure) { if (this.onRelease) this.onRelease(midi, t, cut, source, sure); },
 
   async startMic() {
+    this.wanted = true;
     if (this.stream) return true;
     // A second request made while the first is still opening shares it.
     if (!this.opening) this.opening = this.openStream().finally(() => { this.opening = null; });
     await this.opening;
+    // It was switched off again while it was still opening (the screen was left, say): it must not stay on.
+    if (!this.wanted) this.stopMic();
     return true;
   },
   // The tablet app can read the microphone directly (RawMic.java): no automatic volume, noise removal or echo control,
@@ -408,6 +411,7 @@ const Listen = {
     if (this.onTuning) this.onTuning(this.config.auto);
   },
   stopMic() {
+    this.wanted = false;
     clearInterval(this.timer); this.timer = null;
     // The volume lift this microphone needed is kept, so that the next time starts there.
     if (this.pipe && this.pipe.raw) { this.config.gain0 = +this.pipe.want.toFixed(2); if (this.onGain) this.onGain(this.config.gain0); }

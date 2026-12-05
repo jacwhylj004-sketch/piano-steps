@@ -1,8 +1,8 @@
 {
-    "build":  18,
-    "name":  "1.7.6",
+    "build":  19,
+    "name":  "1.7.7",
     "shell":  2,
-    "notes":  "Held notes now last while the key is down: the app checks the sound at the key\u0027s pitch to tell when it is let go, instead of the AI\u0027s guess.",
+    "notes":  "Small fixes: Practise this bar now starts at that bar, a double tap no longer switches the microphone off, pausing asks for a held note again, the microphone labels are right, and the first page keeps your place.",
     "files":  [
                   {
                       "path":  "ai-worker.js",
@@ -16,18 +16,18 @@
                   },
                   {
                       "path":  "app.js",
-                      "sha256":  "a1aa5642fb1feeea8df5f9ee6ef2663632ae2a50a9809e8c3c277679aff07bbe",
-                      "size":  24299
+                      "sha256":  "cdf7e25a1dd700a879cf7b2b6777bef0a53481ce7a0b8f687ac39b04f52be560",
+                      "size":  24574
                   },
                   {
                       "path":  "compare.js",
-                      "sha256":  "1a09cabb101528fecd31e860ede25b811b5392306d0f6c57d65f3dd1c4182ec6",
-                      "size":  10448
+                      "sha256":  "2ee94ede37fbda710272d34e8fcf4034e29d1bd59a1854e249681a1639880f8c",
+                      "size":  10415
                   },
                   {
                       "path":  "course.js",
-                      "sha256":  "48cf6d95640606e3119da25a11d4a45aaed87002636b6dc558d6c02b1fbe68ed",
-                      "size":  5590
+                      "sha256":  "56b690822a6f5fae101081fba81244cd7b0cd3a433be745c5cf34e4ca7f540e5",
+                      "size":  5600
                   },
                   {
                       "path":  "cqt.js",
@@ -36,8 +36,8 @@
                   },
                   {
                       "path":  "falling.js",
-                      "sha256":  "b7860d5aecf31a2d0d6403292435a47279fdee9ec3705837149565924b154e9c",
-                      "size":  32011
+                      "sha256":  "840c46362801acbd28e42dc90664b6dfa8f5a10405859e430dbc9bc44a385211",
+                      "size":  33065
                   },
                   {
                       "path":  "index.html",
@@ -46,13 +46,13 @@
                   },
                   {
                       "path":  "learn.js",
-                      "sha256":  "5c18dc0ac1f4263200edbe222bde932f17b2f8439d768d936ef656faa6876c8d",
-                      "size":  6224
+                      "sha256":  "71c44f40906b3bc1c32bfc849c9d4f959975c609006981a8192ccdf61a273814",
+                      "size":  6384
                   },
                   {
                       "path":  "listen.js",
-                      "sha256":  "098ebaa800b9519976209110338f21229904e136c5af5900c8da147465533873",
-                      "size":  28723
+                      "sha256":  "e81dd941eaa280436407dad60c04c88b6c263512c800314412737f9b6815d2b0",
+                      "size":  28919
                   },
                   {
                       "path":  "mine.js",
@@ -76,8 +76,8 @@
                   },
                   {
                       "path":  "settings.js",
-                      "sha256":  "a486eb96ef05f54ce65235c2fc15259bb357945d84ed5c720ba37843d79aec7a",
-                      "size":  15704
+                      "sha256":  "eb42ad5a28d77d6ea5d5b322d11aa73c4dc3e34fcac06a85cee0c1d5e0b40d0a",
+                      "size":  15766
                   },
                   {
                       "path":  "sheet.js",
@@ -86,13 +86,13 @@
                   },
                   {
                       "path":  "style.css",
-                      "sha256":  "fbd51d33f9bc0e52858c52d161ef27bd446b76842be7d2801a68312e6898dc39",
-                      "size":  11403
+                      "sha256":  "ebb9fa19f27cc8918de8ea38597e8d19fa9cdf2f93a84b772c52fc6720be40dc",
+                      "size":  11431
                   },
                   {
                       "path":  "version.json",
-                      "sha256":  "a590f2ef15f1236751412b9c097f0b1e5e012c6b179d98d1ede7c36879cd4d77",
-                      "size":  232
+                      "sha256":  "1c9ba5d436db93b726eb3e886ec421e1ed774640b394c188eb68945f6a44133e",
+                      "size":  294
                   },
                   {
                       "path":  "waterfall.js",

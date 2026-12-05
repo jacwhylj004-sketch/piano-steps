@@ -161,7 +161,7 @@ function analyse(piece, expected, playedRaw, opts = {}) {
     const n = expected[r.e];
     issues.push({ type: 'timing', e: r.e, bar: n.bar, want: n.midi,
       title: `${place(n)}: ${sayName(n.midi)} came too ${r.late ? 'late' : 'early'}`,
-      fix: `The note before it should last ${+r.beats.toFixed(2)} beat${r.beats === 1 ? '' : 's'}; you gave it about ${r.took.toFixed(1)}. Count aloud and tap an even beat.` });
+      fix: `The note before it should last ${beatsText(r.beats)}; you gave it about ${r.took.toFixed(1)}. Count aloud and tap an even beat.` });
   }
   // Notes let go before their time. Speed is the target one if given, otherwise the player's own.
   let short = 0;

@@ -162,7 +162,8 @@ function falling(piece, startHands, startBar) {
     const mineToken = ++token;
     if (mode !== 'watch' && !Listen.usingMidi()) {
       await openMic();
-      if (mineToken !== token) { Listen.stopMic(); return; }
+      // Started again, restarted or left while the microphone was opening. Whatever did that decides about the microphone.
+      if (mineToken !== token) return;
       if (mode === 'play') Listen.startRecording();
     }
     if (mode !== 'watch') {
@@ -194,8 +195,28 @@ function falling(piece, startHands, startBar) {
   function setPaused(on) {
     if (on === paused) return;
     paused = on;
-    if (on) { pausedAt = Listen.now(); Sound.stop(); } else pausedFor += Listen.now() - pausedAt;
+    if (on) {
+      pausedAt = Listen.now(); Sound.stop();
+      // A note being held is asked for again: the app does not watch the keys while paused.
+      if (mode === 'wait' && holding) {
+        const group = holding.notes;
+        holding = null;
+        group.forEach(n => { n.state = ''; n.sounded = false; });
+        now = group[0].beat; reached = -99; calm(null);
+      }
+      sustains = [];
+    } else {
+      pausedFor += Listen.now() - pausedAt;
+      stuckSince = Listen.now(); // the time spent paused is not time spent stuck
+    }
     startBtn.textContent = on ? '▶ Continue' : '❚❚ Pause';
+  }
+  // The run is over: the microphone is switched off and the corner says so.
+  function micOff() {
+    Listen.stopMic();
+    hearing.textContent = Listen.usingMidi() ? 'USB keyboard' : 'Mic off';
+    fill(meter, 0);
+    lineAt = 0;
   }
 
   function tick(time) {
@@ -369,8 +390,12 @@ function falling(piece, startHands, startBar) {
   }
   function rewind() {
     const inBar = notes.filter(n => n.bar === loop.bar);
+    const from = Math.min(...inBar.map(n => n.beat));
+    // The notes before the bar count as done. Otherwise, coming straight from the results, the music would go back to the
+    // first note of the piece and wait there.
+    notes.forEach(n => { if (n.beat < from) { n.state = 'good'; n.sounded = true; } });
     inBar.forEach(n => { n.state = ''; n.sounded = false; });
-    now = Math.min(...inBar.map(n => n.beat)) - 1.5; pending = null; reached = -99; painted = ''; holding = null; sustains = []; partialAt = 0; calm(null);
+    now = from - 1.5; pending = null; reached = -99; painted = ''; holding = null; sustains = []; partialAt = 0; calm(null);
   }
   function checkLoop() {
     if (!loop || mine().some(n => n.bar === loop.bar && n.state !== 'good')) return;
@@ -445,7 +470,7 @@ function falling(piece, startHands, startBar) {
     running = false; startBtn.textContent = '▶ Again';
     if (mode === 'watch') { message.textContent = 'Your turn: tap “2 Wait for me” and play it.'; return; }
     if (mode === 'wait') {
-      Listen.stopMic();
+      micOff();
       logPractice();
       const notes_ = unheard ? ` ${unheard} note${unheard === 1 ? ' was' : 's were'} passed over.` : '';
       message.textContent = (slips ? `Finished with ${slips} mistake${slips === 1 ? '' : 's'}.` : 'Finished with no mistakes.') + notes_ + (slips || unheard ? ' Go again, then try “3 Play along”.' : ' Now try “3 Play along”.');
@@ -453,8 +478,8 @@ function falling(piece, startHands, startBar) {
     }
     const mineToken = token;
     const url = await Listen.stopRecording();
-    Listen.stopMic();
     if (mineToken !== token) return;
+    micOff();
     if (!take.length) { message.textContent = 'No notes were heard. Raise the microphone sensitivity in Settings.'; return; }
     practice(piece, hands, { take, audioUrl: url, speed });
   }

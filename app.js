@@ -52,12 +52,13 @@ function show(title, back, ...tools) {
   main.replaceChildren();
 }
 
+let homeTop = 0; // how far down the first page was, so that coming back to it keeps the place
 function home() {
   show('Piano Steps', null,
     h('button', { onclick: micCheck }, 'Check the microphone'),
     h('button', { class: 'dotted' + (Updates.info && Updates.info.state === 'newer' ? ' dot' : ''), onclick: () => settings() }, '⚙ Settings'));
-  const wrap = h('div', { class: 'scroll' });
-  wrap.append(h('div', { class: 'intro' },
+  const wrap = h('div', { class: 'scroll', onscroll: () => { homeTop = wrap.scrollTop; } });
+  wrap.append(h('div', { class: 'intro wide' },
     h('b', {}, 'How it works'),
     h('ol', {},
       h('li', {}, 'Pick a piece and stand the tablet on or near your piano.'),
@@ -72,13 +73,13 @@ function home() {
     h('div', { class: 'card' }, h('strong', {}, `${run} day${run === 1 ? '' : 's'}`), h('small', {}, 'practice streak')),
     h('div', { class: 'card' }, h('strong', {}, `${Math.min(today, goal)} / ${goal}`), h('small', {}, today >= goal ? 'daily goal reached' : 'practice runs today')),
     h('button', { class: 'card next', onclick: course }, h('strong', {}, 'Piano course ▸'),
-      h('small', {}, next ? `${done} of ${all} lessons passed. Next: ${nextPiece.title}` : 'Every lesson passed'))));
+      h('small', {}, next ? `${done} of ${all} lessons passed. Next: ${nextPiece.title}, ${HAND_NAME[next.step[1]]}` : 'Every lesson passed'))));
   const card = p => {
     const best = store.data.best[p.id];
     return h('button', { class: 'card', onclick: () => falling(p) },
       h('b', {}, p.title),
       h('small', {}, `${p.by} · ${p.parts.R && p.parts.L ? 'either hand' : p.parts.R ? 'right hand' : 'left hand'}`),
-      h('span', { class: 'stars' }, best === undefined ? 'Not recorded yet' : `${stars(best)}  best ${best}%`));
+      h('span', { class: 'stars' }, best === undefined ? 'No score yet' : `${stars(best)}  best ${best}%`));
   };
   const mine = PIECES.filter(p => p.mine && !p.lesson), claudes = PIECES.filter(p => !p.mine);
   // A lesson card: one part of one of my songs, for one hand or both.
@@ -86,12 +87,12 @@ function home() {
     const key = stepKey(id, hand), score = store.data.passed[key], p = PIECES.find(x => x.id === id);
     return h('button', { class: 'card', onclick: () => falling(p, handList(hand)) },
       h('b', {}, HAND_NAME[hand][0].toUpperCase() + HAND_NAME[hand].slice(1)), h('small', {}, `${lesson.name} · ${lesson.bars}`),
-      h('span', { class: 'stars' }, score === undefined ? 'Not recorded yet' : `${score >= rules().pass ? '✓ passed' : 'best'} ${score}%`));
+      h('span', { class: 'stars' }, score === undefined ? 'No score yet' : `${score >= rules().pass ? '✓ passed' : 'best'} ${score}%`));
   };
   const songBlock = p => [
     h('div', { class: 'grid' }, h('button', { class: 'card', onclick: () => falling(p, ['R', 'L']) },
       h('b', {}, p.title), h('small', {}, `${p.by} · both hands`),
-      h('span', { class: 'stars' }, store.data.best[p.id] === undefined ? 'Not recorded yet' : `${stars(store.data.best[p.id])}  best ${store.data.best[p.id]}%`))),
+      h('span', { class: 'stars' }, store.data.best[p.id] === undefined ? 'No score yet' : `${stars(store.data.best[p.id])}  best ${store.data.best[p.id]}%`))),
     ...(window.MY_LESSONS && p.id === 'jtldm' ? [
       h('h3', {}, 'Learn it a part at a time'),
       h('p', { class: 'hint' }, 'Do the parts in order: right hand, left hand, then both. Each part goes from Watch to Wait for me to Play along.'),
@@ -110,6 +111,7 @@ function home() {
   for (const lv of [1, 2, 3, 4]) groups.push(h('h3', {}, levels[lv]), h('div', { class: 'grid' }, ...claudes.filter(p => p.level === lv).map(card)));
   wrap.append(dropdown('claude', 'Claude’s songs', claudes.length, ...groups));
   main.append(wrap);
+  wrap.scrollTop = homeTop;
 }
 
 async function openMic() {
@@ -133,7 +135,7 @@ async function smartReady() {
 function listenerLine() {
   if (Listen.usingMidi()) return 'USB keyboard';
   if (!Ai.enabled()) return 'Basic listening';
-  if (Ai.state === 'ready') return 'AI listening' + (Ai.speed() ? ` · ${Ai.speed()} ms` : '');
+  if (Ai.state === 'ready') return (Listen.stream ? 'AI listening' : 'AI ready') + (Ai.speed() ? ` · ${Ai.speed()} ms` : '');
   return Ai.state === 'failed' ? 'AI not running' : 'AI starting…';
 }
 
@@ -262,6 +264,7 @@ function practice(piece, startHands, arrived) {
   const level = h('i');
   const status = h('p', { class: 'status' });
   async function record() {
+    if (mode === 'starting') return; // tapped twice
     stopSound();
     const usb = Listen.usingMidi();
     mode = 'starting';
